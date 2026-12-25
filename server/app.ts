@@ -20,7 +20,7 @@ import { Storage, sha256 } from './storage.ts';
 import { Studio } from './studio.ts';
 import type { ClockMark } from './types.ts';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const LOGIN_DAYS = 30;
 const PACK_LINK_DAYS = 7;
 const MAX_CHUNK = 64 * 1024 * 1024;

@@ -1,6 +1,6 @@
 # Architecture
 
-Version 0.2.0. How the system works now. The reasons are in [docs/adr](../docs/adr).
+Version 0.3.0. How the system works now. The reasons are in [docs/adr](../docs/adr).
 
 ## Overview
 
