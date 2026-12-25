@@ -2,6 +2,10 @@
 
 Faults that surprised us, newest first. Read the ones that touch what you are changing.
 
+## A guide written from documentation is a guess (0.1.0)
+
+The tunnel steps said to copy a token, select Continue and paste the token later. The real page keeps Continue grey until the connection is up, hides the middle of the token and opens on instructions for Windows. The first person to try it was stuck at once. The app now connects as soon as the command is pasted. When a guide describes someone else's screen, have a person walk through it.
+
 ## One odd request could stop everything (0.1.0)
 
 `new URL('//', base)` throws, and it ran inside the server's `upgrade` event, where nothing catches. A stranger could stop the studio with one line. So could a connection that reset at the wrong moment, because a socket with no `error` listener ends the process. Fastify protects its own routes from both. Anything hung directly on the server is ours to protect. Found by a security read, not by any test.

@@ -11,29 +11,46 @@ This guide uses Cloudflare Tunnel, because it is free and lets you use your own 
 - A domain name. Any will do, and a new one costs about £10 a year
 - A free [Cloudflare account](https://dash.cloudflare.com/sign-up), with that domain added to it. Cloudflare walks you through this. If you buy the domain from Cloudflare, it is done already
 
+**One tunnel for each studio.** If you run a studio on your Mac and another on a server, make a tunnel and an address for each. If two computers use the same token, Cloudflare shares visitors between them, so guests and uploads can land in the wrong studio.
+
 ## 1. Make the tunnel
 
 1. In the Cloudflare dashboard, open **Networking**, then **Tunnels**, and select **Create Tunnel**.
-2. Name it, for example `recording-studio`.
-3. Cloudflare shows a command to install the connector. **Do not run it.** Copy only the long run of letters and numbers at the end, which starts with `ey`. That is your tunnel token. Treat it like a password.
-4. Select **Continue**. It may say that it is waiting for a connection. That is fine.
+2. For **Tunnel name**, type `recording-studio`. The grey name in the box is only an example. If the page asks you to, select **Create Tunnel** again.
+3. Cloudflare now explains how to install its program, and may start with Windows. **Ignore those steps.** The studio does this for you, whichever system is chosen.
+4. Scroll down to the box that holds a command. Its middle is hidden by stars, so do not select the text by hand. Use the **copy button** at the right-hand end of the box, which copies all of it. It contains your tunnel token, so treat it like a password.
+5. Leave this page open. **Continue** stays grey until the studio connects, which is the next step.
 
-## 2. Give it an address
+## 2. Connect the studio
 
-1. In the tunnel, open **Routes**, select **Add route**, then **Published application**.
-2. Choose a name and your domain, such as `studio` and `example.com`.
-3. For the service URL, enter `http://localhost:3000`. If you run the studio with Docker, enter `http://app:3000` instead.
-4. Save.
-
-## 3. Tell the studio
-
-**Mac app.** Select **Invite guests**, then **Set up my address**. The app takes you through these same steps, finds the token in the command you paste, and checks the address.
+**Mac app.** Select **Invite guests**, then **Set up my address**, and go to step 2. Paste the command. The app connects by itself within a few seconds, and says **Connected**. The studio does not need to be on.
 
 ![Pasting the command from Cloudflare into the Mac app](images/mac-app-own-address.png)
 
-**Docker.** Follow [home server](HOSTING.md#home-server).
+**Docker.** Paste the command somewhere private and copy only the long part that starts with `ey`. That is the token. Put it in `.env` as `TUNNEL_TOKEN`, then:
 
-**From the code.** Put this in `.env`, start the studio, then run `cloudflared tunnel run --token <your token>` beside it:
+```sh
+docker compose --profile tunnel up -d --no-deps tunnel
+```
+
+**From the code.** [Install cloudflared](https://developers.cloudflare.com/tunnel/downloads/), then run `cloudflared tunnel run --token <your token>` and leave it running.
+
+Cloudflare's page then shows the connection, and **Continue** works. Select it.
+
+## 3. Give it an address
+
+1. On the Tunnels page, open your tunnel. Under **Routes**, select **Add route**, then **Published application**.
+2. Choose a name and your domain, such as `studio` and `example.com`.
+3. For the service URL, enter `http://localhost:3000`. If you run the studio with Docker, enter `http://app:3000` instead.
+4. Select **Add route**.
+
+## 4. Tell the studio its address
+
+**Mac app.** Type the address in step 3 and select **Check that it works**. The app tries it from outside, and says what to fix if it fails.
+
+**Docker.** Carry on with [home server](HOSTING.md#home-server).
+
+**From the code.** Put this in `.env`, then start the studio:
 
 ```sh
 PUBLIC_URL=https://studio.example.com
@@ -41,7 +58,7 @@ TRUST_PROXY=true
 STUN_URLS=stun:stun.cloudflare.com:3478
 ```
 
-## 4. Test it from outside
+## 5. Test it from outside
 
 Turn off Wi-Fi on a phone, share its connection with a second computer, and open your invitation link there. Check that you can see and hear each other, record a minute, and stop.
 

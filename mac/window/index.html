@@ -102,14 +102,16 @@
     <h1>Make a tunnel</h1>
     <p>A tunnel is a private line from Cloudflare to this Mac.</p>
     <ol>
-      <li>Open the Tunnels page and select <b>Create Tunnel</b>.</li>
-      <li>Name it <b>recording-studio</b> and select <b>Create Tunnel</b> again.</li>
-      <li>Cloudflare shows a command. Copy it and paste it here. Do not run it. The app does that part.</li>
+      <li>Open the Tunnels page and select <b>Create Tunnel</b>. Make a new one for this Mac, even if you have a tunnel on another computer.</li>
+      <li>For <b>Tunnel name</b>, type <b>recording-studio</b>. The grey name in the box is only an example.</li>
+      <li>Cloudflare now explains how to install a program. <b>You can ignore that,</b> even if it says Windows. This app has it already.</li>
+      <li>Scroll down to the box with a command in it, which has stars in the middle. Select the <b>copy button</b> at its right-hand end.</li>
+      <li>Paste it here. Leave Cloudflare’s page open.</li>
     </ol>
     <button type="button" data-guide="tunnels">Open the Tunnels page</button>
     <form id="own-2">
       <label>The command from Cloudflare<input name="tunnelToken" type="password" autocomplete="off"></label>
-      <p class="hint" id="token-says" role="status"></p>
+      <p id="token-says" role="status"></p>
       <button class="primary big">Next</button>
     </form>
   </section>
@@ -119,7 +121,7 @@
     <p class="hint">Step 3 of 4</p>
     <h1>Choose your address</h1>
     <ol>
-      <li>On the Tunnels page, open <b>recording-studio</b>.</li>
+      <li>In Cloudflare, select <b>Continue</b>. On the Tunnels page, open <b>recording-studio</b>.</li>
       <li>Under <b>Routes</b>, select <b>Add route</b>, then <b>Published application</b>.</li>
       <li>Type a name such as <b>studio</b>, and pick your domain.</li>
       <li>For <b>Service URL</b>, paste <code>http://localhost:3000</code> <button type="button" class="link" id="copy-url">Copy it</button></li>

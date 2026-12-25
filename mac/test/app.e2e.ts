@@ -73,7 +73,7 @@ async function withTunnel(run: () => Promise<void>) {
   const real = join(bin, 'cloudflared');
   const kept = existsSync(real);
   if (kept) renameSync(real, `${real}.kept`);
-  writeFileSync(real, `#!/bin/sh\necho started >> "${home}/tunnels"\necho "INF |  https://quiet-river-example.trycloudflare.com  |" >&2\nexec /bin/sleep 60\n`);
+  writeFileSync(real, `#!/bin/sh\necho started >> "${home}/tunnels"\ncase "$TUNNEL_TOKEN" in *refused*) echo 'ERR Register tunnel error from server side error="Unauthorized: Invalid tunnel secret"' >&2;; ?*) echo "INF Registered tunnel connection connIndex=0" >&2;; *) echo "INF |  https://quiet-river-example.trycloudflare.com  |" >&2;; esac\nexec /bin/sleep 60\n`);
   chmodSync(real, 0o755);
   try {
     await run();
@@ -164,8 +164,14 @@ test('your own address is set up a step at a time, checked, and kept', () => wit
   await expect(win.getByText('That does not look like')).toBeVisible();
   await win.getByRole('button', { name: 'Next' }).click();
   await expect(heading('Make a tunnel')).toBeVisible();
-  await command.fill(`sudo cloudflared service install eyJ${'a1B2'.repeat(20)}`);
-  await expect(win.getByText('That looks right.')).toBeVisible();
+  await command.fill('cloudflared.exe service install eyJhIjoi********************MSJ9');
+  await expect(win.getByText('hidden by stars')).toBeVisible();
+  await command.fill(`sudo cloudflared service install eyJ${'refused'.repeat(12)}`);
+  await expect(win.getByText('Cloudflare did not accept that command.')).toBeVisible();
+  rmSync(join(home, 'tunnels'));
+  // Cloudflare's page only lets anyone go on once the connection is up, so pasting alone must open it, with the studio still off.
+  await command.fill(`cloudflared.exe service install eyJ${'a1B2'.repeat(20)}`);
+  await expect(win.getByText('Connected. Go back to Cloudflare’s page')).toBeVisible();
   await photo('8-tunnel.png');
   await win.getByRole('button', { name: 'Next' }).click();
   await win.getByLabel('Your new address').fill('nonsense');
@@ -202,7 +208,8 @@ test('your own address is set up a step at a time, checked, and kept', () => wit
   await win.getByRole('button', { name: 'Set up my address' }).click();
   await win.getByRole('button', { name: 'My domain is on Cloudflare' }).click();
   await expect(win.getByLabel('The command from Cloudflare')).toHaveValue('');
-  await expect(win.getByText('Saved already.')).toBeVisible();
+  // Someone who stopped half way comes back to a page that is still waiting, so it connects again by itself.
+  await expect(win.getByText('Connected. Go back to Cloudflare’s page')).toBeVisible();
 }));
 
 test('a temporary address takes one step, and a missing disk is reported rather than replaced', () => withTunnel(async () => {

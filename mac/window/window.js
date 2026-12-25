@@ -4,12 +4,16 @@ const ask = (what, detail) => window.studio.ask(what, detail);
 const SECRETS = ['tunnelToken', 'relayToken', 'speechKey'];
 const field = (name) => document.querySelector(`[name="${name}"]`);
 const chosen = () => document.querySelector('[name="speech"]:checked')?.value;
+const isToken = (typed) => /eyJ[\w+/=-]{40,}/.test(typed);
 let state;
 let screen = '';
 
 /** One screen at a time. Moving puts the keyboard and a screen reader at its heading. */
 function go(to) {
   screen = to;
+  // Coming back to this step reconnects, because Cloudflare's page may still be waiting. Leaving the set-up lets go.
+  if (to === 'own-2' && state.has.tunnelToken) void ask('keep-token', '');
+  if (to === 'home' || to === 'guests') void ask('leave-line');
   if (to === 'speech') for (const r of all('[name="speech"]')) r.checked = r.value === state.settings.speech;
   for (const name of ['address', 'relayKeyId', 'speechServer', 'speechModel', 'language']) field(name).value = state.settings[name];
   draw();
@@ -88,8 +92,17 @@ function draw() {
   for (const b of all('#temporary, #again, form .primary, #ai-on, #ai-off, #just-me')) b.disabled = busy;
 
   const token = field('tunnelToken').value;
-  $('token-says').textContent = token ? (/eyJ[\w+/=-]{40,}/.test(token) ? 'That looks right.' : 'That does not look like Cloudflare’s command. It ends with a long run of letters and numbers.')
-    : has.tunnelToken ? 'Saved already. Leave this empty to keep it.' : '';
+  const wrong = token && !isToken(token);
+  $('token-says').className = wrong ? 'hint' : state.line === 'ok' ? 'good' : 'hint';
+  $('token-says').textContent = wrong ? (token.includes('*') ? 'Part of that is hidden by stars. Use the copy button at the end of Cloudflare’s box, which copies all of it.'
+    : 'That does not look like Cloudflare’s command. Use the copy button at the end of the box, then paste it here.')
+    : {
+      connecting: 'Connecting to Cloudflare. This takes a few seconds.',
+      slow: 'Still trying to connect. Check this Mac’s internet connection. Some office networks block it.',
+      ok: 'Connected. Go back to Cloudflare’s page, where Continue now works. Select it, then come back here and select Next.',
+      refused: 'Cloudflare did not accept that command. Copy it again, and check that it is from the tunnel you are making now.',
+      stopped: 'The connection to Cloudflare stopped. Paste the command again.',
+    }[state.line] ?? (has.tunnelToken ? 'Saved already. Leave this empty to keep it.' : '');
 
   const ok = state.reach === 'ok';
   const checking = busy || (on && state.reach === 'checking');
@@ -136,11 +149,18 @@ $('open').onclick = () => ask('open');
 
 $('temporary').onclick = async () => { if (await change({ reach: 'temporary' }, { start: true })) go('home'); };
 $('just-me').onclick = async () => { if (await change({ reach: 'here' })) go('home'); };
-$('own-2').onsubmit = async () => {
+let pasted = '';
+field('tunnelToken').addEventListener('input', () => {
   const typed = field('tunnelToken').value;
-  if (!typed && !state.has.tunnelToken) return field('tunnelToken').focus();
-  if (typed && !/eyJ[\w+/=-]{40,}/.test(typed)) return field('tunnelToken').focus();
-  if (await ask('keep-token', typed)) { field('tunnelToken').value = ''; go('own-3'); }
+  if (!isToken(typed) || typed === pasted) return;
+  pasted = typed;
+  void ask('keep-token', typed);
+});
+$('own-2').onsubmit = () => {
+  const typed = field('tunnelToken').value;
+  if (typed ? !isToken(typed) : !state.has.tunnelToken) return field('tunnelToken').focus();
+  field('tunnelToken').value = pasted = '';
+  go('own-3');
 };
 $('copy-url').onclick = async () => { await ask('copy', 'service'); $('copy-url').textContent = 'Copied'; };
 $('own-3').onsubmit = async () => { if (await change({ reach: 'own', address: field('address').value }, { start: true })) go('own-4'); };
