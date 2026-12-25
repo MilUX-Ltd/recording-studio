@@ -34,6 +34,7 @@ export interface TrackView {
 }
 export interface TakeView {
   id: string; number: number; startedAt: number; stoppedAt: number | null; packStatus: 'waiting' | 'building' | 'ready' | 'failed';
+  transcriptStatus: 'working' | 'ready' | 'failed' | null; transcriptError: string | null;
   packError: string | null; files: { path: string; bytes: number }[]; markers: { at: number; label: string }[]; tracks: TrackView[];
 }
 export interface SessionView { id: string; title: string; createdAt: number; guestUrl: string; takes: TakeView[] }

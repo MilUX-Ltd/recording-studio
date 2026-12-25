@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { type SpeechChoice, speechSettings } from '../tools/speech.ts';
 
 export interface Config {
   publicUrl: string;
@@ -11,6 +12,8 @@ export interface Config {
   /** The studio's own address, and this computer's direct one, for a host sitting at the server. */
   origins: string[];
   trustProxy: boolean;
+  /** How to transcribe each recording once it is ready, or null to leave that to whoever edits it. */
+  speech: SpeechChoice | null;
   cloudflareTurn: { id: string; token: string; api: string } | null;
   turnSecret: string;
   turnUrls: string[];
@@ -32,7 +35,8 @@ function num(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const publicUrl = (env.PUBLIC_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  const port = num(env, 'PORT', 3000);
+  const publicUrl = (env.PUBLIC_URL || `http://localhost:${port}`).replace(/\/+$/, '');
   const url = new URL(publicUrl);
   if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) {
     throw new Error('PUBLIC_URL must use https. Browsers only allow camera access on https or localhost.');
@@ -44,7 +48,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const cloudflare = [env.CLOUDFLARE_TURN_KEY_ID, env.CLOUDFLARE_TURN_TOKEN].filter(Boolean);
   if (cloudflare.length === 1) throw new Error('Set both CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_TOKEN, or neither.');
-  const port = num(env, 'PORT', 3000);
   const dataDir = resolve(env.DATA_DIR || './data');
   return {
     publicUrl: url.origin,
@@ -53,6 +56,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: env.HOST || '127.0.0.1',
     dataDir,
     recordingsDir: env.RECORDINGS_DIR ? resolve(env.RECORDINGS_DIR) : dataDir,
+    speech: env.SPEECH_SERVER || env.SPEECH_MODEL ? speechSettings({}, env) : null,
     cloudflareTurn: cloudflare.length ? { id: cloudflare[0]!, token: cloudflare[1]!, api: env.CLOUDFLARE_TURN_API || 'https://rtc.live.cloudflare.com' } : null,
     trustProxy: env.TRUST_PROXY === 'true',
     turnSecret,

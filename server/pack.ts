@@ -5,6 +5,7 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Db, MarkerRow, SessionRow, TakeRow, TrackRow } from './db.ts';
 import type { Storage } from './storage.ts';
+import { type SpeechChoice, transcribe } from '../tools/speech.ts';
 import { findLag, fitClock } from './sync.ts';
 
 const RATE = 48_000;
@@ -85,8 +86,11 @@ export class PackBuilder {
   private readonly storage: Storage;
   private readonly onChange: (sessionId: string) => void;
   private readonly log: (msg: string) => void;
+  private readonly speech: SpeechChoice | null;
+  private listening: Promise<unknown> = Promise.resolve();
 
-  constructor(db: Db, storage: Storage, onChange: (sessionId: string) => void, log: (msg: string) => void) {
+  constructor(db: Db, storage: Storage, speech: SpeechChoice | null, onChange: (sessionId: string) => void, log: (msg: string) => void) {
+    this.speech = speech;
     this.db = db;
     this.storage = storage;
     this.onChange = onChange;
@@ -97,14 +101,37 @@ export class PackBuilder {
   resume() {
     this.db.run("UPDATE takes SET pack_status = 'waiting' WHERE pack_status = 'building'");
     for (const { id } of this.db.all<{ id: string }>("SELECT id FROM takes WHERE pack_status = 'waiting'")) this.schedule(id);
+    for (const { id } of this.db.all<{ id: string }>("SELECT id FROM takes WHERE pack_status = 'ready' AND transcript_status = 'working'")) this.listen(id);
   }
 
   /** One job at a time: ffmpeg must not starve uploads on a small server. */
   schedule(takeId: string) {
     this.queue = this.queue.then(() => this.work(takeId)).catch((e) => this.log(`pack ${takeId}: ${String(e)}`));
   }
-  idle() {
-    return this.queue;
+  async idle() {
+    await this.queue;
+    await this.listening;
+  }
+
+  /** Transcribes in its own queue, so that a slow or missing speech server never holds up a recording. */
+  listen(takeId: string) {
+    const { speech } = this;
+    if (!speech) return false;
+    this.db.run("UPDATE takes SET transcript_status = 'working', transcript_error = NULL WHERE id = ?", takeId);
+    this.listening = this.listening.then(async () => {
+      const take = this.db.get<TakeRow>('SELECT * FROM takes WHERE id = ?', takeId);
+      if (!take || take.pack_status !== 'ready') return;
+      try {
+        await transcribe(this.storage.packDir(take.session_id, takeId), speech, () => {});
+        this.db.run("UPDATE takes SET transcript_status = 'ready' WHERE id = ?", takeId);
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : String(e);
+        this.log(`transcript ${takeId}: ${reason}`);
+        this.db.run("UPDATE takes SET transcript_status = 'failed', transcript_error = ? WHERE id = ?", reason.slice(0, 500), takeId);
+      }
+      this.onChange(take.session_id);
+    }).catch((e) => this.log(`transcript ${takeId}: ${String(e)}`));
+    return true;
   }
 
   private tracks(takeId: string): NamedTrack[] {
@@ -140,6 +167,7 @@ export class PackBuilder {
       await this.build(fresh, all.filter((t) => t.status === 'ready'));
       // A late upload may have set the take back to waiting while we worked; leave that alone.
       this.db.run("UPDATE takes SET pack_status = 'ready' WHERE id = ? AND pack_status = 'building'", takeId);
+      this.listen(takeId);
     } catch (e) {
       this.log(`pack ${takeId}: ${String(e)}`);
       this.db.run("UPDATE takes SET pack_status = 'failed', pack_error = ? WHERE id = ?", String(e).slice(0, 500), takeId);

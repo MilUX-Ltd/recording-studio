@@ -151,6 +151,12 @@ function Take({ take, reload }: { take: TakeView; reload: () => void }) {
             <button type="button" class="primary" disabled={busy} onClick={() => run(async () => setLink((await api<{ url: string }>('POST', `/api/takes/${take.id}/pack-link`)).url))}>Edit with Claude</button>
             <a class="button" href={`/api/takes/${take.id}/pack.tar`} download>Download everything ({size(total)})</a>
           </div>
+          {take.transcriptStatus === 'working' && <p role="status">Writing the transcript. You can start editing when it is done.</p>}
+          {take.transcriptStatus === 'ready' && <p><a href={`${files}/transcript.md`} download>Download the transcript</a></p>}
+          {take.transcriptStatus === 'failed' && (
+            <div class="notice"><p>The transcript could not be made. The recording is safe. {take.transcriptError}</p>
+              <button type="button" disabled={busy} onClick={() => run(() => api('POST', `/api/takes/${take.id}/transcribe`).then(reload))}>Try the transcript again</button></div>
+          )}
           {link && (
             <div class="handoff">
               <p>In your copy of this project, open Claude Code and paste this. The link works for seven days and gives access to this recording only.</p>
@@ -172,7 +178,7 @@ function Take({ take, reload }: { take: TakeView; reload: () => void }) {
 function Session({ id }: { id: string }) {
   const { data, error, load } = useLoad<SessionView>(`/api/sessions/${id}`);
   const act = useAction();
-  const active = data?.takes.some((t) => !t.stoppedAt || t.packStatus === 'building' || (t.packStatus === 'waiting' && t.tracks.length));
+  const active = data?.takes.some((t) => !t.stoppedAt || t.packStatus === 'building' || t.transcriptStatus === 'working' || (t.packStatus === 'waiting' && t.tracks.length));
   useEffect(() => {
     const timer = setInterval(load, active ? 3000 : 15_000);
     return () => clearInterval(timer);

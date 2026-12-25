@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
 import { Ice } from '../server/ice.ts';
-import { speechSettings } from '../tools/studio.ts';
-import { bearer, sha, studio } from './helpers.ts';
+import { speechSettings } from '../tools/speech.ts';
+import { bearer, media, sha, studio, upload } from './helpers.ts';
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'studio-choice-'));
 
@@ -109,4 +109,31 @@ test('transcription follows .env, and the command line wins', () => {
   assert.deepEqual(speechSettings({ server: 'http://b.example.com' }, env), { server: 'http://b.example.com', model: undefined, language: 'cy' });
   assert.deepEqual(speechSettings({}, { SPEECH_MODEL: '/m.bin' }), { server: undefined, model: '/m.bin', language: 'en' });
   assert.throws(() => speechSettings({}, {}), /Choose how to transcribe/);
+});
+
+test('each recording is transcribed by itself, and a speech server that is down can be tried again', async () => {
+  let up = false;
+  const speech = createServer((req, res) => {
+    req.resume().on('end', () => res.writeHead(up ? 200 : 503).end(JSON.stringify({ text: 'Hello', words: [{ word: 'Hello', start: 0.5, end: 1 }] })));
+  }).listen(0, '127.0.0.1');
+  await new Promise((r) => speech.once('listening', r));
+  const s = await studio({ SPEECH_SERVER: `http://127.0.0.1:${(speech.address() as AddressInfo).port}` });
+  await s.setup();
+  const session = await s.newSession();
+  const token = (await s.call('POST', `/api/join/${session.guestToken}`, { name: 'Gus', consent: true })).json().token as string;
+  const t0 = Date.now() - 60_000;
+  s.db.run('INSERT INTO takes (id, session_id, number, started_at, stopped_at) VALUES (?, ?, 1, ?, ?)', 'takespeech', session.id, t0, t0 + 2000);
+  await upload(s, token, 'speechmic1', { takeId: 'takespeech', kind: 'mic', mime: 'audio/pcm', startedAt: t0, sampleRate: 48_000 },
+    media(['-f', 'lavfi', '-i', 'sine=f=300:d=2:r=48000', '-f', 's24le', '-ac', '1'], 'raw'), 100_000);
+  await s.packs.idle();
+  const take = async () => (await s.call('GET', `/api/sessions/${session.id}`)).json().takes[0];
+  assert.deepEqual([(await take()).packStatus, (await take()).transcriptStatus], ['ready', 'failed'], 'the recording is ready all the same');
+  assert.match((await take()).transcriptError, /503/);
+  up = true;
+  assert.equal((await s.call('POST', '/api/takes/takespeech/transcribe')).status, 200);
+  await s.packs.idle();
+  assert.equal((await take()).transcriptStatus, 'ready');
+  assert.match((await s.call('GET', '/api/takes/takespeech/files/transcript.md')).body.toString(), /\*\*Gus\*\*.*\nHello/);
+  await s.close();
+  speech.close();
 });

@@ -59,7 +59,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   const NOT_AT_HAND = 'The place where recordings are kept is not connected. Check the disk or network share, then try again.';
   const canRecord = async () => !(await storage.check()) ? NOT_AT_HAND
     : (await storage.freeBytes()) < config.minFreeBytes ? 'The server is nearly out of disk space. Delete old recordings before you record.' : null;
-  const packs = new PackBuilder(db, storage, (id) => studio.changed(id), log);
+  const packs = new PackBuilder(db, storage, config.speech, (id) => studio.changed(id), log);
   const ice = new Ice(config, log);
   const studio = new Studio(app.server, db, config, { onStop: (id) => packs.schedule(id), canRecord, ice: (id) => ice.for(id) });
 
@@ -190,6 +190,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
       id: s.id, title: s.title, createdAt: s.created_at, guestUrl: guestUrl(s),
       takes: await Promise.all(takes.map(async (t) => ({
         id: t.id, number: t.number, startedAt: t.started_at, stoppedAt: t.stopped_at, packStatus: t.pack_status, packError: t.pack_error,
+        transcriptStatus: t.transcript_status, transcriptError: t.transcript_error,
         files: t.pack_status === 'ready' ? await packFiles(storage.packDir(s.id, t.id)) : [],
         markers: db.all<MarkerRow>('SELECT * FROM markers WHERE take_id = ? ORDER BY at', t.id).map((m) => ({ at: m.at - t.started_at, label: m.label })),
         tracks: db.all<TrackRow & { person: string }>(
@@ -361,6 +362,13 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   app.post<{ Params: { id: string } }>('/api/takes/:id/stop', async (req) => {
     const take = ownTake(req, req.params.id);
     if (!take.stopped_at) studio.stopTake(take.session_id);
+    return { ok: true };
+  });
+  app.post<{ Params: { id: string } }>('/api/takes/:id/transcribe', async (req) => {
+    const take = ownTake(req, req.params.id);
+    if (take.pack_status !== 'ready') fail(409, 'The recording is not ready yet.');
+    if (take.transcript_status === 'working') return { ok: true };
+    if (!packs.listen(take.id)) fail(409, 'No way to transcribe has been chosen for this studio.');
     return { ok: true };
   });
   /** For a guest who never came back: build from whatever arrived in one unbroken run from the start. */

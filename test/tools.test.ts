@@ -6,7 +6,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { type Manifest, type Word, arrange, checkEdit, dropUnheard, fileTime, look, pieces, pull, render, serverWords, transcribe, turns } from '../tools/studio.ts';
+import { type Word, dropUnheard, pieces, serverWords, transcribe, turns } from '../tools/speech.ts';
+import { type Manifest, arrange, checkEdit, fileTime, look, pull, render } from '../tools/studio.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'studio-tools-'));
 const ff = (...args: string[]) => execFileSync('ffmpeg', ['-loglevel', 'error', '-nostdin', '-y', ...args], { cwd: dir });

@@ -48,6 +48,10 @@ const MIGRATIONS = [
   CREATE INDEX tracks_take ON tracks(take_id);
   CREATE INDEX participants_session ON participants(session_id);
   `,
+  `
+  ALTER TABLE takes ADD COLUMN transcript_status TEXT;
+  ALTER TABLE takes ADD COLUMN transcript_error TEXT;
+  `,
 ];
 
 export interface HostRow { id: string; name: string; email: string; password_hash: string; created_at: number }
@@ -57,7 +61,7 @@ export interface ParticipantRow {
   consent_at: number | null; removed_at: number | null; created_at: number;
 }
 export interface TakeRow {
-  id: string; session_id: string; number: number; started_at: number; stopped_at: number | null;
+  id: string; session_id: string; number: number; started_at: number; stopped_at: number | null; transcript_status: 'working' | 'ready' | 'failed' | null; transcript_error: string | null;
   pack_status: 'waiting' | 'building' | 'ready' | 'failed'; pack_error: string | null;
 }
 export interface TrackRow {
