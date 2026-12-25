@@ -4,7 +4,7 @@ Faults that surprised us, newest first. Read the ones that touch what you are ch
 
 ## One refused write ended a recording (0.1.0)
 
-Pieces are saved in a chain of promises. When one save failed, every later link was skipped, so the rest of that voice was never kept, and the guest was still told that it had uploaded. A private window refuses to store more than about 1 GB while reporting that it has ten, so this came after an hour. Now a refused piece is tried again after dropping copies the server has, then held in memory. Nothing in that chain may throw. Only an hour-long recording found it.
+Pieces are saved in a chain of promises. When one save failed, every later link was skipped, so the rest of that voice was never kept, and the guest was still told that it had uploaded. A private window refuses to store more than about 1 GB while reporting that it has ten, so this came after an hour. Now a refused piece is tried again after dropping copies the server has, then held in memory. Nothing in that chain may throw. Worse, a browser that is full can report that it saved a piece and keep something it cannot read, so each piece is now read back before it counts. Only an hour-long recording found it.
 
 ## Computers under strain drop sound, and the clock does not stop for it (0.1.0)
 

@@ -25,27 +25,26 @@ class TrackWriter {
     this.onError('Your computer cannot save the recording. It may be out of disk space, or this may be a private window. Tell your host and keep this page open.');
   }
   write(data: Blob | Uint8Array<ArrayBuffer>) {
-    const size = data instanceof Blob ? data.size : data.byteLength;
-    if (!size) return;
+    if (!(data instanceof Blob ? data.size : data.byteLength)) return;
+    // Read at once, because when a browser runs out of room the blobs it has already handed over can become unreadable.
+    const ready = data instanceof Blob ? data.arrayBuffer().then((b) => new Uint8Array(b), () => null) : data;
     // Nothing in here may throw, or every later piece would be skipped.
     this.tail = this.tail.then(async () => {
-      const at = { trackId: this.track.id, seq: this.seq };
-      const save = () => store.addChunk({ ...at, blob: data instanceof Blob ? data : new Blob([data]) });
+      const bytes = await ready;
+      // The browser could not keep it. The pieces on both sides still play.
+      if (!bytes) return this.failed();
+      const chunk = { trackId: this.track.id, seq: this.seq++, bytes };
       try {
-        await save().catch(async () => {
+        await store.addChunk(chunk).catch(async () => {
           await uploader.freeSpace();
-          await save();
+          await store.addChunk(chunk);
         });
         this.savedAt = performance.now();
       } catch {
+        store.hold(chunk);
         this.failed();
-        const bytes = data instanceof Blob ? await data.arrayBuffer().then((b) => new Uint8Array(b), () => null) : data;
-        // Chrome could not keep it either. The pieces on both sides still play.
-        if (!bytes) return;
-        store.hold({ ...at, bytes });
       }
-      this.seq++;
-      uploader.add(at.trackId, at.seq, size);
+      uploader.add(chunk.trackId, chunk.seq, bytes.byteLength);
     });
   }
   async close() {

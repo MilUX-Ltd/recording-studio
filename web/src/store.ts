@@ -11,7 +11,8 @@ export interface LocalTrack {
   /** Set when recording ended cleanly. After a crash the count of stored pieces is used. */
   totalChunks: number | null;
 }
-export interface LocalChunk { trackId: string; seq: number; blob: Blob }
+export interface Chunk { trackId: string; seq: number; bytes: Uint8Array<ArrayBuffer> }
+interface LocalChunk { trackId: string; seq: number; blob: Blob }
 
 let opening: Promise<IDBDatabase> | null = null;
 function open(): Promise<IDBDatabase> {
@@ -45,8 +46,7 @@ async function tx<T>(stores: string[], mode: IDBTransactionMode, work: (t: IDBTr
  * A private window refuses at about 1 GB, whatever it says it has. They are bytes, not blobs, because Chrome keeps blobs in the same
  * place that has just filled up, and then cannot read them back.
  */
-interface HeldChunk { trackId: string; seq: number; bytes: Uint8Array<ArrayBuffer> }
-const held = new Map<string, HeldChunk>();
+const held = new Map<string, Chunk>();
 const heldKey = (trackId: string, seq: number) => `${trackId} ${seq}`;
 const heldOf = (trackId: string) => [...held.values()].filter((c) => c.trackId === trackId);
 
@@ -56,8 +56,13 @@ export const store = {
   tracks: () => tx<LocalTrack[]>(['tracks'], 'readonly', (t) => t.objectStore('tracks').getAll()),
   track: (id: string) => tx<LocalTrack | undefined>(['tracks'], 'readonly', (t) => t.objectStore('tracks').get(id)),
   saveTrack: (track: LocalTrack) => tx<unknown>(['tracks'], 'readwrite', (t) => t.objectStore('tracks').put(track)),
-  addChunk: (chunk: LocalChunk) => tx<unknown>(['chunks'], 'readwrite', (t) => t.objectStore('chunks').put(chunk)),
-  hold: (chunk: HeldChunk) => void held.set(heldKey(chunk.trackId, chunk.seq), chunk),
+  /** Reads the piece back before it counts as saved. A browser that is out of room can report success and keep something unreadable. */
+  addChunk: async ({ trackId, seq, bytes }: Chunk) => {
+    await tx<unknown>(['chunks'], 'readwrite', (t) => t.objectStore('chunks').put({ trackId, seq, blob: new Blob([bytes]) } satisfies LocalChunk));
+    const kept = await tx<LocalChunk | undefined>(['chunks'], 'readonly', (t) => t.objectStore('chunks').get([trackId, seq]));
+    if ((await kept?.blob.arrayBuffer())?.byteLength !== bytes.byteLength) throw new Error('Could not save to this computer.');
+  },
+  hold: (chunk: Chunk) => void held.set(heldKey(chunk.trackId, chunk.seq), chunk),
   /** One piece's bytes, or undefined if it is not here. */
   chunk: async (trackId: string, seq: number): Promise<ArrayBuffer | undefined> => held.get(heldKey(trackId, seq))?.bytes.buffer
     ?? (await tx<LocalChunk | undefined>(['chunks'], 'readonly', (t) => t.objectStore('chunks').get([trackId, seq])))?.blob.arrayBuffer(),
