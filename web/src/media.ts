@@ -51,8 +51,13 @@ export function videoBitrate(cam: Camera): number {
   return cam.fps > 40 ? base * 1.5 : base;
 }
 
-/** H.264 comes first because computers encode it in hardware. In software, 4K would drop frames. */
+/**
+ * H.264 comes first because computers encode it in hardware. In software, 4K would drop frames.
+ * Matroska comes before MP4 because Chrome releases it every two seconds. It holds MP4 back until
+ * the next key frame, so a crash would lose more. The server turns it into MP4 afterwards.
+ */
 const FORMATS = [
+  'video/x-matroska;codecs=avc1.640034,opus', 'video/x-matroska;codecs=avc1.640033,opus',
   'video/mp4;codecs=avc1.640034,mp4a.40.2', 'video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/mp4;codecs=avc1.640033,opus',
   'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4',
 ];

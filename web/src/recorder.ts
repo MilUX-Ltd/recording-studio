@@ -42,7 +42,11 @@ class TrackWriter {
 export function recordVideo(
   who: Who, kind: 'camera' | 'screen', stream: MediaStream, cam: Camera, mime: string, serverNow: () => number, onError: (m: string) => void,
 ): Recording {
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: videoBitrate(cam), audioBitsPerSecond: 192_000 });
+  const rec = new MediaRecorder(stream, {
+    mimeType: mime, videoBitsPerSecond: videoBitrate(cam), audioBitsPerSecond: 192_000,
+    // Regular key frames make cutting quick, and limit what a crash can cost when the format is MP4.
+    videoKeyFrameIntervalDuration: CHUNK_MS,
+  } as MediaRecorderOptions);
   const writer = new TrackWriter({
     ...who, id: newTrackId(), kind, mime: rec.mimeType || mime, startedAt: serverNow(),
     width: cam.width, height: cam.height, fps: cam.fps, marks: [], totalChunks: null,

@@ -55,7 +55,7 @@ export class StudioClient {
     };
     this.stopUploads = uploader.subscribe(() => this.queueStatus());
     this.connect();
-    this.timers.push(window.setInterval(() => this.ping(), 4000));
+    this.timers.push(window.setInterval(() => this.ping(), 4000), window.setInterval(() => this.mendLinks(), 2000));
     document.addEventListener('visibilitychange', this.keepAwake);
     void this.keepAwake();
     for (const t of local.stream.getTracks()) {
@@ -144,6 +144,11 @@ export class StudioClient {
         this.set({ peers: this.state.peers.filter((p) => p.id !== msg.id) });
         return;
       case 'signal':
+        if ((msg.data as Signal).reset) {
+          this.drop(msg.from);
+          this.link(msg.from);
+          return;
+        }
         void this.link(msg.from).receive(msg.data as Signal).catch((e) => console.warn('signal', e));
         return;
       case 'take':
@@ -169,6 +174,16 @@ export class StudioClient {
       if (this.screen) link.setScreen(this.screen);
     }
     return link;
+  }
+  /** Now and then two browsers fail to agree a connection. One side then starts both again from nothing. */
+  private mendLinks() {
+    if (this.state.phase !== 'live') return;
+    for (const [id, link] of this.links) {
+      if (link.state === 'connected' || Date.now() - link.since < 8000 || this.state.selfId > id) continue;
+      this.tell({ t: 'signal', to: id, data: { reset: true } satisfies Signal });
+      this.drop(id);
+      this.link(id);
+    }
   }
   private drop(id: string) {
     this.links.get(id)?.close();

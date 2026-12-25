@@ -1,0 +1,228 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type Browser, type BrowserContext, type Page, expect, test } from '@playwright/test';
+import { type Manifest, pull, render } from '../tools/studio.ts';
+
+test.describe.configure({ mode: 'serial' });
+
+let host: BrowserContext;
+let page: Page;
+const shots = process.env.SHOTS;
+const shot = async (p: Page, name: string) => shots && p.screenshot({ path: join(shots, `${name}.png`) });
+const work = mkdtempSync(join(tmpdir(), 'studio-e2e-out-'));
+
+/** Collects anything the browser complains about; a clean run should have nothing. */
+const complaints: string[] = [];
+const watch = (p: Page, who: string) => {
+  p.on('pageerror', (e) => complaints.push(`${who}: ${e.message}`));
+  p.on('console', (m) => ['error', 'warning'].includes(m.type()) && complaints.push(`${who}: ${m.text()}`));
+  p.on('dialog', (d) => void d.accept());
+};
+
+async function newSession(title: string) {
+  await page.goto('/');
+  await page.getByLabel('New session').fill(title);
+  await page.getByRole('button', { name: 'Create session' }).click();
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  return { url: page.url(), invite: await page.getByLabel('Invitation link').inputValue() };
+}
+async function enter(p: Page) {
+  await expect(p.getByText('We can hear you.')).toBeVisible();
+  await p.getByRole('button', { name: 'Enter the studio' }).click();
+}
+async function join_(browser: Browser, invite: string, name: string, quality = '720') {
+  const context = await browser.newContext({ permissions: ['camera', 'microphone'], baseURL: 'http://localhost:3210' });
+  await modest(context, quality);
+  const p = await context.newPage();
+  watch(p, name);
+  await p.goto(invite);
+  await p.getByLabel('Your name').fill(name);
+  await p.getByLabel(/I agree/).check();
+  await shot(p, 'join');
+  await p.getByRole('button', { name: 'Continue' }).click();
+  return p;
+}
+/** Software encoding of several 4K cameras at once would swamp a test machine. */
+const modest = (c: BrowserContext, quality = '720') =>
+  c.addInitScript((q) => localStorage.setItem('studio-devices', JSON.stringify({ quality: q })), quality);
+const playing = (p: Page) => p.evaluate(() =>
+  [...document.querySelectorAll<HTMLVideoElement>('[data-testid=peer] video')].filter((v) => v.videoWidth > 0 && v.currentTime > 0).length);
+async function packOf(url: string, name: string) {
+  await page.goto(url);
+  await expect(page.getByRole('button', { name: 'Edit with Claude' })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Edit with Claude' }).click();
+  const link = /http\S+\/pack\/\S+/.exec(await page.locator('.handoff pre').innerText())![0];
+  const dir = await pull(link, join(work, name), () => {});
+  return { dir, manifest: JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as Manifest & { video: { alignedBy: string }[] } };
+}
+
+test.beforeAll(async ({ browser }) => {
+  host = await browser.newContext({ permissions: ['camera', 'microphone', 'clipboard-write', 'clipboard-read'], baseURL: 'http://localhost:3210' });
+  await modest(host);
+  page = await host.newPage();
+  watch(page, 'host');
+});
+test.afterAll(async () => {
+  await host.close();
+  rmSync(work, { recursive: true, force: true });
+});
+test.afterEach(() => {
+  const seen = complaints.splice(0).filter((c) => !/ERR_INTERNET_DISCONNECTED|ERR_CONNECTION/.test(c));
+  expect(seen).toEqual([]);
+});
+
+test('the first person sets up the studio', async () => {
+  await page.goto('/');
+  await page.getByLabel('Setup code').fill('e2e-setup');
+  await page.getByLabel('Your name').fill('Holly Host');
+  await page.getByLabel('Email').fill('holly@example.com');
+  await page.getByLabel('Password').fill('a long test password');
+  await page.getByRole('button', { name: 'Create the studio' }).click();
+  await expect(page.getByText('Nothing here yet.')).toBeVisible();
+  await shot(page, 'sessions-empty');
+});
+
+test('a host and two guests record together, and the pack renders', async ({ browser }) => {
+  const { url, invite } = await newSession('Episode 1');
+  await page.getByRole('link', { name: 'Go to the studio' }).click();
+  await expect(page.getByTestId('resolution')).toHaveText(/1280 × 720/);
+  await shot(page, 'green-room');
+  await enter(page);
+  const gus = await join_(browser, invite, 'Gus Guest');
+  await enter(gus);
+  const gail = await join_(browser, invite, 'Gail Guest');
+  await enter(gail);
+  for (const p of [page, gus, gail]) await expect.poll(() => playing(p), { timeout: 30_000 }).toBe(2);
+
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await expect(gus.getByText(/Recording in/)).toBeVisible();
+  for (const p of [page, gus, gail]) await expect(p.locator('.rec')).toBeVisible();
+  await page.waitForTimeout(6000);
+  await page.getByLabel('Note for this moment').fill('Good answer');
+  await page.getByRole('button', { name: 'Mark this moment' }).click();
+  await expect(page.getByText(/Marked “Good answer”/)).toBeVisible();
+  await shot(page, 'studio-recording');
+  await shot(gus, 'studio-guest');
+  await page.waitForTimeout(4000);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  for (const p of [gus, gail]) {
+    await expect(p.getByText('Not recording')).toBeVisible();
+    await p.getByRole('button', { name: 'Leave' }).click();
+    await expect(p.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 60_000 });
+    await p.context().close();
+  }
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await expect(page.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 60_000 });
+
+  const { dir, manifest } = await packOf(url, 'three');
+  await shot(page, 'session-ready');
+  expect(manifest.participants.map((p) => p.id)).toEqual(['holly-host', 'gus-guest', 'gail-guest']);
+  expect(manifest.markers.map((m) => m.label)).toEqual(['Good answer']);
+  expect(manifest.video).toHaveLength(3);
+  for (const v of manifest.video) {
+    expect([v.width, v.height]).toEqual([1280, 720]);
+    expect(v.alignedBy).toBe('sound');
+    expect(v.duration).toBeGreaterThan(9);
+    expect(Math.abs(v.offset)).toBeLessThan(1);
+  }
+  console.log(JSON.stringify(manifest, null, 1));
+  const edit = join(dir, 'edit.json');
+  writeFileSync(edit, JSON.stringify({ output: 'episode.mp4', segments: [{ from: 1, to: 3, layout: 'grid' }, { from: 5, to: 6, layout: 'only:gus-guest' }] }));
+  const out = await render(edit, { draft: true }, () => {});
+  expect(Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out]).toString())).toBeCloseTo(3, 1);
+});
+
+test('a guest who loses the connection and then the tab loses no recording', async ({ browser }) => {
+  const { url, invite } = await newSession('Bad line');
+  await page.getByRole('link', { name: 'Go to the studio' }).click();
+  await enter(page);
+  let gus = await join_(browser, invite, 'Gus');
+  await enter(gus);
+  await expect.poll(() => playing(page)).toBe(1);
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await expect(gus.locator('.rec')).toBeVisible();
+  await gus.waitForTimeout(3000);
+  await gus.context().setOffline(true);
+  await gus.waitForTimeout(6000);
+  // The tab dies while offline: nothing had a chance to finish.
+  const context = gus.context();
+  await gus.close({ runBeforeUnload: false });
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await expect(page.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 60_000 });
+
+  gus = await context.newPage();
+  watch(gus, 'gus again');
+  await gus.goto(invite);
+  // Known on this computer, so straight to the green room. The upload resumes by itself.
+  await expect(gus.getByRole('button', { name: 'Enter the studio' })).toBeEnabled();
+  const { manifest } = await packOf(url, 'lost');
+  const video = manifest.video.find((v) => v.participant === 'gus')!;
+  expect(video.duration).toBeGreaterThan(6);
+  await context.close();
+});
+
+test('a shared screen is recorded as its own track, and a muted guest stays silent', async ({ browser }) => {
+  const { url, invite } = await newSession('Screen');
+  const gus = await join_(browser, invite, 'Gus');
+  await enter(gus);
+  await gus.getByRole('button', { name: 'Mute' }).click();
+  await page.getByRole('link', { name: 'Go to the studio' }).click();
+  await enter(page);
+  await expect(page.getByText('Gus (muted)')).toBeVisible();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await expect(page.locator('.rec')).toBeVisible();
+  await page.getByRole('button', { name: 'Share screen' }).click();
+  await expect(gus.getByText('Holly Host’s screen')).toBeVisible();
+  await page.waitForTimeout(5000);
+  await page.getByRole('button', { name: 'Stop sharing' }).click();
+  await expect(gus.getByText('Holly Host’s screen')).toBeHidden();
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await expect(page.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 60_000 });
+  const { dir, manifest } = await packOf(url, 'screen');
+  expect(manifest.video.filter((v) => v.kind === 'screen')).toHaveLength(1);
+  const loudest = (id: string) => Number(/max_volume: (-?[\d.]+)/.exec(spawnSync('ffmpeg',
+    ['-i', join(dir, `synced/${id}.wav`), '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)![1]);
+  expect(loudest('gus')).toBeLessThan(-80);
+  expect(loudest('holly-host')).toBeGreaterThan(-40);
+  await gus.context().close();
+});
+
+test('a removed guest is out, and a replaced link stops working', async ({ browser }) => {
+  const { url, invite } = await newSession('Removal');
+  const gus = await join_(browser, invite, 'Gus');
+  await enter(gus);
+  await page.getByRole('link', { name: 'Go to the studio' }).click();
+  await enter(page);
+  await page.getByRole('button', { name: 'Remove' }).click();
+  await expect(gus.getByText('You are no longer in this session.')).toBeVisible();
+  await gus.context().close();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Replace the link' }).click();
+  await expect(page.getByLabel('Invitation link')).not.toHaveValue(invite);
+});
+
+test('a 4K camera is recorded in 4K', async ({ browser }) => {
+  const { url, invite } = await newSession('Big picture');
+  const gus = await join_(browser, invite, 'Gus', 'best');
+  await expect(gus.getByTestId('resolution')).toHaveText(/3840 × 2160/);
+  await enter(gus);
+  await page.getByRole('link', { name: 'Go to the studio' }).click();
+  await enter(page);
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await page.waitForTimeout(8000);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await gus.getByRole('button', { name: 'Leave' }).click();
+  await expect(gus.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 90_000 });
+  await gus.context().close();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  const { manifest } = await packOf(url, 'big');
+  const v = manifest.video.find((x) => x.participant === 'gus')!;
+  expect([v.width, v.height]).toEqual([3840, 2160]);
+});

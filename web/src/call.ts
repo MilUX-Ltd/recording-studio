@@ -1,5 +1,5 @@
 /** One direct connection to another participant. Only for seeing and hearing each other: nothing here is recorded. */
-export type Signal = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit | null; screen?: string | null };
+export type Signal = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit | null; screen?: string | null; reset?: true };
 
 const LIVE_HEIGHT = 360;
 
@@ -13,6 +13,8 @@ export class PeerLink {
   camera: MediaStream | null = null;
   screen: MediaStream | null = null;
   state: RTCPeerConnectionState = 'new';
+  /** When this link was last working, or was made. */
+  since = Date.now();
   private readonly polite: boolean;
   private readonly send: (s: Signal) => void;
   private readonly onChange: () => void;
@@ -23,6 +25,8 @@ export class PeerLink {
     this.onChange = onChange;
     const pc = (this.pc = new RTCPeerConnection({ iceServers: ice }));
     pc.onnegotiationneeded = async () => {
+      // Only one side opens. If both do, Chrome sometimes undoes its own offer and then never looks for a route.
+      if (polite && !pc.remoteDescription) return;
       try {
         this.makingOffer = true;
         await pc.setLocalDescription();
@@ -35,6 +39,7 @@ export class PeerLink {
     };
     pc.onicecandidate = (e) => send({ candidate: e.candidate?.toJSON() ?? null });
     pc.onconnectionstatechange = () => {
+      if (this.state === 'connected') this.since = Date.now();
       this.state = pc.connectionState;
       if (this.state === 'failed') pc.restartIce();
       onChange();

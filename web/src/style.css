@@ -108,9 +108,9 @@ main.studio { max-width: none; min-height: 100vh; padding: 16px 24px; display: f
 .grid.n2 { grid-template-columns: repeat(2, minmax(0, 900px)); }
 .grid.n3, .grid.n4 { grid-template-columns: repeat(2, minmax(0, 640px)); }
 .grid.n5, .grid.n6 { grid-template-columns: repeat(3, minmax(0, 600px)); }
-.studio footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: center; border-top: 1px solid var(--line); padding-top: 16px; }
+.studio footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding-top: 16px; }
 .mark { display: flex; gap: 8px; }
-.leave { margin-left: 24px; }
+.gap { flex: 1; }
 
 @media (max-width: 760px) {
   main { padding: 24px 16px 64px; }

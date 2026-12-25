@@ -63,7 +63,7 @@ export function resampleRatio(from: number, to: number): [number, number] {
 }
 
 const extension = (mime: string) =>
-  mime.startsWith('video/mp4') ? 'mp4' : mime.startsWith('video/x-matroska') ? 'mkv' : 'webm';
+  mime.startsWith('video/mp4') || /^video\/x-matroska;.*avc1/.test(mime) ? 'mp4' : mime.startsWith('video/x-matroska') ? 'mkv' : 'webm';
 
 interface NamedTrack extends TrackRow { person: string; slug: string; role: string }
 

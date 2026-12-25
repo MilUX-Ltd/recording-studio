@@ -87,7 +87,7 @@ export function Uploads() {
           <p>A {track.kind === 'mic' ? 'sound' : 'video'} recording could not be uploaded. {reason}</p>
           <button type="button" onClick={async () => {
             const url = URL.createObjectURL(await store.blob(track.id, track.mime));
-            const ext = track.kind === 'mic' ? 's24le' : track.mime.includes('mp4') ? 'mp4' : 'webm';
+            const ext = track.kind === 'mic' ? 's24le' : track.mime.includes('mp4') ? 'mp4' : track.mime.includes('matroska') ? 'mkv' : 'webm';
             Object.assign(document.createElement('a'), { href: url, download: `${track.person}-${track.kind}.${ext}` }).click();
             setTimeout(() => URL.revokeObjectURL(url), 60_000);
           }}>Save a copy</button>

@@ -165,6 +165,14 @@ export function StudioRoom(props: { token: string; name: string; local: Local; o
     };
   }, []);
 
+  // Start and Stop share a spot, so a double click on Stop must not begin a new recording.
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (s.take) return () => setSettling(true);
+    const id = setTimeout(() => setSettling(false), 1500);
+    return () => clearTimeout(id);
+  }, [s.take]);
+
   if (s.phase === 'closed') {
     return (
       <main class="narrow">
@@ -222,6 +230,10 @@ export function StudioRoom(props: { token: string; name: string; local: Local; o
       <footer>
         <button type="button" aria-pressed={s.muted} onClick={client.toggleMute}>{s.muted ? 'Unmute' : 'Mute'}</button>
         {'getDisplayMedia' in navigator.mediaDevices && <button type="button" aria-pressed={s.sharing} onClick={client.shareScreen}>{s.sharing ? 'Stop sharing' : 'Share screen'}</button>}
+        <button type="button" onClick={() => {
+          if (!s.take || confirm(isHost ? 'Leave while everyone else is still being recorded? Your own recording stops now.' : 'Leave? Your recording stops now.')) void client.leave();
+        }}>Leave</button>
+        <span class="gap" />
         {isHost && (s.take ? (
           <>
             <form class="mark" onSubmit={(e) => {
@@ -234,10 +246,7 @@ export function StudioRoom(props: { token: string; name: string; local: Local; o
             </form>
             <button type="button" class="record" onClick={client.stop}>Stop recording</button>
           </>
-        ) : <button type="button" class="record" disabled={s.phase !== 'live'} onClick={client.start}>Start recording</button>)}
-        <button type="button" class="leave" onClick={() => {
-          if (!s.take || confirm(isHost ? 'Leave while everyone else is still being recorded? Your own recording stops now.' : 'Leave? Your recording stops now.')) void client.leave();
-        }}>Leave</button>
+        ) : <button type="button" class="record" disabled={s.phase !== 'live' || settling} onClick={client.start}>Start recording</button>)}
       </footer>
     </main>
   );
