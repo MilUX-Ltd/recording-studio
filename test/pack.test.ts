@@ -74,9 +74,12 @@ test('two people who started at different moments line up in the edit pack', asy
   assert.ok(list.files.some((f: { path: string }) => f.path === 'manifest.json'));
   const partial = await s.call('GET', `${path}/synced/bob.wav`, undefined, { cookie: '', range: 'bytes=0-3' });
   assert.deepEqual([partial.status, partial.body.toString()], [206, 'RIFF']);
-  for (const bad of ['..%2F..%2F..%2Fstudio.db', '../../../../studio.db', 'nope']) {
-    assert.notEqual((await s.call('GET', `${path}/${bad}`, undefined, { cookie: '' })).status, 200);
+  for (const bad of ['..%2F..%2F..%2Fstudio.db', 'nope']) {
+    assert.equal((await s.call('GET', `${path}/${bad}`, undefined, { cookie: '' })).status, 404);
   }
+  // Plain dots are tidied away before the request leaves, so this asks for /studio.db. With the web app built that is its page.
+  const climbed = await s.call('GET', `${path}/../../../../studio.db`, undefined, { cookie: '' });
+  assert.ok(!climbed.body.includes('SQLite format'), 'the database must never be served');
   const tar = await s.call('GET', `/api/takes/${takeId}/pack.tar`);
   assert.ok(tar.body.includes('pack/manifest.json'));
 });

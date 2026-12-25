@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { clock, size } from './api.ts';
 import { type Choice, MicTap, type Quality, describeCamera, explain, openMedia, pickFormat } from './media.ts';
 import { type Local, type Peer, StudioClient } from './studio-client.ts';
-import { Problem, Video, useUploads } from './ui.tsx';
+import { CopyButton, Problem, Video, useUploads } from './ui.tsx';
 
 const SAVED = 'studio-devices';
 const savedChoice = (): Choice => {
@@ -151,7 +151,7 @@ function Timer({ startsAt, now }: { startsAt: number; now: () => number }) {
     : <p class="rec"><span class="dot" aria-hidden="true" /> Recording <span class="mono">{clock(at)}</span></p>;
 }
 
-export function StudioRoom(props: { token: string; name: string; local: Local; onLeave: () => void }) {
+export function StudioRoom(props: { token: string; name: string; local: Local; invite?: string; onLeave: () => void }) {
   const client = useMemo(() => new StudioClient(props.token, props.name, props.local), []);
   const [s, setState] = useState(client.state);
   const [note, setNote] = useState('');
@@ -167,8 +167,12 @@ export function StudioRoom(props: { token: string; name: string; local: Local; o
 
   // Start and Stop share a spot, so a double click on Stop must not begin a new recording.
   const [settling, setSettling] = useState(false);
+  const [recorded, setRecorded] = useState(false);
   useEffect(() => {
-    if (s.take) return () => setSettling(true);
+    if (s.take) return () => {
+      setSettling(true);
+      setRecorded(true);
+    };
     const id = setTimeout(() => setSettling(false), 1500);
     return () => clearTimeout(id);
   }, [s.take]);
@@ -224,7 +228,8 @@ export function StudioRoom(props: { token: string; name: string; local: Local; o
           <div class="tile" key={p.id} data-testid="peer"><Video stream={client.links.get(p.id)?.camera ?? null} label={`${p.name}’s camera`} />{caption(p)}</div>
         ))}
       </div>
-      {!s.peers.length && <p class="muted">{isHost ? 'Nobody else is here yet. Send your guests the invitation link from the session page.' : 'Waiting for your host.'}</p>}
+      {!s.peers.length && <p class="muted">{isHost ? 'Nobody else is here yet. Send your guests the invitation link.' : 'Waiting for your host.'}</p>}
+      {!isHost && recorded && !s.take && !uploads.busy && <p role="status">Your recording is safely uploaded. You can leave when your host is ready.</p>}
       {s.take && s.marked.length > 0 && <p class="muted" role="status">Marked “{s.marked.at(-1)!.label}” at <span class="mono">{clock(s.marked.at(-1)!.at)}</span></p>}
       {isHost && !s.take && waiting.length > 0 && <p class="muted">Still uploading: {waiting.map((p) => p.name).join(', ')}. Ask them to keep the tab open.</p>}
       <footer>
@@ -233,6 +238,7 @@ export function StudioRoom(props: { token: string; name: string; local: Local; o
         <button type="button" onClick={() => {
           if (!s.take || confirm(isHost ? 'Leave while everyone else is still being recorded? Your own recording stops now.' : 'Leave? Your recording stops now.')) void client.leave();
         }}>Leave</button>
+        {isHost && props.invite && <CopyButton text={props.invite}>Copy invitation</CopyButton>}
         <span class="gap" />
         {isHost && (s.take ? (
           <>

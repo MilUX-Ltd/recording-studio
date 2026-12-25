@@ -126,7 +126,7 @@ function Take({ take, reload }: { take: TakeView; reload: () => void }) {
             {take.tracks.map((t) => (
               <tr key={t.id}>
                 <td>{t.person}</td><td>{KIND[t.kind]}</td>
-                <td class="mono">{t.width ? `${t.width} × ${t.height}` : '24-bit WAV'}</td><td class="mono">{size(t.bytes)}</td>
+                <td class="mono">{t.width ? `${t.width} × ${t.height}, ${Math.round(t.fps ?? 0)} fps` : '24-bit WAV'}</td><td class="mono">{size(t.bytes)}</td>
                 <td>{t.status === 'ready' ? 'Safe on the server' : t.status === 'failed' ? `Failed. ${t.error}`
                   : t.status === 'uploaded' ? 'Preparing' : t.totalChunks ? `Uploading, ${t.chunks} of ${t.totalChunks}` : 'Uploading'}</td>
               </tr>
@@ -216,13 +216,13 @@ async function rejoin(key: string): Promise<{ token: string; name: string } | nu
 
 function HostStudio({ id }: { id: string }) {
   const [me, setMe] = useState<{ token: string; name: string } | null>(null);
-  const [title, setTitle] = useState('');
+  const [session, setSession] = useState<SessionView | null>(null);
   const [local, setLocal] = useState<Local | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     void (async () => {
       const s = await api<SessionView>('GET', `/api/sessions/${id}`);
-      setTitle(s.title);
+      setSession(s);
       const key = `studio-host-${id}`;
       let who = await rejoin(key);
       if (!who) {
@@ -235,7 +235,7 @@ function HostStudio({ id }: { id: string }) {
   }, [id]);
   if (error) return <main class="narrow"><Problem>{error}</Problem></main>;
   if (!me) return null;
-  return local ? <StudioRoom token={me.token} name={me.name} local={local} onLeave={() => go(`/sessions/${id}`)} /> : <GreenRoom title={title} onReady={setLocal} />;
+  return local ? <StudioRoom token={me.token} name={me.name} local={local} invite={session?.guestUrl} onLeave={() => go(`/sessions/${id}`)} /> : <GreenRoom title={session?.title ?? ''} onReady={setLocal} />;
 }
 
 function Join({ invite }: { invite: string }) {

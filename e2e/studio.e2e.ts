@@ -108,7 +108,7 @@ test('a host and two guests record together, and the pack renders', async ({ bro
   await page.waitForTimeout(4000);
   await page.getByRole('button', { name: 'Stop recording' }).click();
   for (const p of [gus, gail]) {
-    await expect(p.getByText('Not recording')).toBeVisible();
+    await expect(p.getByText('Your recording is safely uploaded.')).toBeVisible({ timeout: 60_000 });
     await p.getByRole('button', { name: 'Leave' }).click();
     await expect(p.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 60_000 });
     await p.context().close();

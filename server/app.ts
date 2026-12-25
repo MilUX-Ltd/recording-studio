@@ -10,7 +10,7 @@ import {
 } from './auth.ts';
 import type { Config } from './config.ts';
 import { Db, type HostRow, type MarkerRow, type ParticipantRow, type SessionRow, type TakeRow, type TrackRow } from './db.ts';
-import { PackBuilder } from './pack.ts';
+import { PackBuilder, type Probe } from './pack.ts';
 import { Storage, sha256 } from './storage.ts';
 import { Studio } from './studio.ts';
 import type { ClockMark } from './types.ts';
@@ -187,8 +187,11 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
           'SELECT t.*, p.name AS person FROM tracks t JOIN participants p ON p.id = t.participant_id WHERE take_id = ? ORDER BY p.role DESC, p.name, t.kind', t.id,
         ).map((r) => {
           const got = db.get<{ n: number; b: number | null }>('SELECT COUNT(*) AS n, SUM(bytes) AS b FROM chunks WHERE track_id = ?', r.id)!;
+          // Once assembled, report what the file really holds: a struggling computer records fewer frames than its camera promised.
+          const real = r.probe ? (JSON.parse(r.probe) as Probe).video : undefined;
           return {
-            id: r.id, person: r.person, kind: r.kind, status: r.status, error: r.error, width: r.width, height: r.height, fps: r.fps,
+            id: r.id, person: r.person, kind: r.kind, status: r.status, error: r.error,
+            width: real?.width ?? r.width, height: real?.height ?? r.height, fps: real?.fps ?? r.fps,
             chunks: got.n, totalChunks: r.total_chunks, bytes: got.b ?? 0,
           };
         }),
