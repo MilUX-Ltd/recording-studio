@@ -137,7 +137,7 @@ function Take({ take, reload }: { take: TakeView; reload: () => void }) {
               <tr key={t.id}>
                 <td>{t.person}</td><td>{KIND[t.kind]}</td>
                 <td class={t.width ? 'mono' : ''}>{t.width ? `${t.width} × ${t.height}, ${Math.round(t.fps ?? 0)} fps` : 'Full quality sound'}</td><td class="mono">{size(t.bytes)}</td>
-                <td>{t.status === 'ready' ? 'Safe on the server' : t.status === 'failed' ? `Did not work. ${t.error}`
+                <td>{t.status === 'ready' ? `Safe on the server${t.error ? `. ${t.error}` : ''}` : t.status === 'failed' ? `Did not work. ${t.error}`
                   : t.status === 'uploaded' ? 'Preparing' : t.totalChunks ? `Uploading, ${t.chunks} of ${t.totalChunks}` : 'Uploading'}</td>
               </tr>
             ))}

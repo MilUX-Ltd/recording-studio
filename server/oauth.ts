@@ -2,7 +2,7 @@
 // approves it on a page in the studio, and the tool gets a key that lasts an hour and one that replaces it.
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { RateLimit, hashToken, newId, newToken, safeEqual } from './auth.ts';
+import { addressKey, RateLimit, hashToken, newId, newToken, safeEqual } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Db, HostRow } from './db.ts';
 
@@ -61,9 +61,6 @@ export function addOAuth(app: FastifyInstance, { db, config, requireHost, fail }
   const originOf = (req: FastifyRequest) => config.origins.find((o) => new URL(o).host === req.headers.host) ?? config.publicUrl;
   const mcpUrl = (origin: string) => `${origin}/mcp`;
 
-  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 16 * 1024 }, (_req, text, done) =>
-    done(null, Object.fromEntries(new URLSearchParams(text as string))));
-
   const resource = async (req: FastifyRequest) => {
     const origin = originOf(req);
     return { resource: mcpUrl(origin), authorization_servers: [origin], bearer_methods_supported: ['header'], resource_name: 'Recording Studio' };
@@ -81,7 +78,7 @@ export function addOAuth(app: FastifyInstance, { db, config, requireHost, fail }
 
   const answer = (reply: FastifyReply, status: number, body: unknown) => reply.code(status).header('cache-control', 'no-store').send(body);
   const guard = (work: (req: FastifyRequest) => { status: number; body: unknown }) => async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!limit.allow(req.ip)) return answer(reply, 429, { error: 'temporarily_unavailable', error_description: 'Too many attempts. Wait 15 minutes and try again.' });
+    if (!limit.allow(addressKey(req.ip))) return answer(reply, 429, { error: 'temporarily_unavailable', error_description: 'Too many attempts. Wait 15 minutes and try again.' });
     try {
       const { status, body } = work(req);
       return answer(reply, status, body);
@@ -99,7 +96,8 @@ export function addOAuth(app: FastifyInstance, { db, config, requireHost, fail }
     if (!uris.length || uris.length > 10 || !uris.every(allowedRedirect)) throw new OAuthError('invalid_redirect_uri', 'Give at least one secure address, or one on this computer.');
     // Tools that were never approved are forgotten after a day.
     db.run('DELETE FROM ai_tools WHERE created_at < ? AND id NOT IN (SELECT tool_id FROM ai_grants)', Date.now() - 24 * HOUR);
-    if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM ai_tools')!.n >= MAX_TOOLS) throw new OAuthError('temporarily_unavailable', 'Too many tools are waiting to connect. Try again tomorrow.');
+    // Anyone can introduce a tool, so a crowd of them must not keep out the one a host is adding now. The oldest make way.
+    db.run('DELETE FROM ai_tools WHERE id IN (SELECT id FROM ai_tools WHERE id NOT IN (SELECT tool_id FROM ai_grants) ORDER BY created_at DESC LIMIT -1 OFFSET ?)', MAX_TOOLS - 1);
     const id = newId();
     const name = (typeof b.client_name === 'string' ? b.client_name.replace(/\p{C}/gu, '').trim() : '').slice(0, 80) || 'An AI tool';
     db.run('INSERT INTO ai_tools VALUES (?, ?, ?, ?)', id, name, JSON.stringify(uris), Date.now());
@@ -168,42 +166,47 @@ export function addOAuth(app: FastifyInstance, { db, config, requireHost, fail }
   // ---- Keys ----
 
   const keys = (access: string, refresh: string) => ({ access_token: access, token_type: 'Bearer', expires_in: HOUR / 1000, refresh_token: refresh });
-  app.post('/oauth/token', guard((req) => {
-    const b = (req.body ?? {}) as Record<string, unknown>;
-    const s = (k: string) => (typeof b[k] === 'string' ? b[k] : '');
-    const now = Date.now();
-    const [access, refresh] = [newToken(), newToken()];
-    if (s('resource') && !config.origins.some((o) => mcpUrl(o) === s('resource').replace(/\/$/, ''))) throw new OAuthError('invalid_target', 'These keys only work for this studio.');
-    if (s('grant_type') === 'authorization_code') {
-      const row = db.get<{ tool_id: string; host_id: string; redirect_uri: string; challenge: string; expires_at: number }>('SELECT * FROM ai_codes WHERE code_hash = ?', hashToken(s('code')));
-      // Whatever happens next, a code is only ever tried once.
-      if (row) db.run('DELETE FROM ai_codes WHERE code_hash = ?', hashToken(s('code')));
-      const proof = createHash('sha256').update(s('code_verifier')).digest('base64url');
-      if (!row || row.expires_at < now || row.tool_id !== s('client_id') || row.redirect_uri !== s('redirect_uri') || !safeEqual(proof, row.challenge)) {
-        throw new OAuthError('invalid_grant', 'That approval has expired or was already used. Connect again.');
+  // A scope of its own, because a form is the one kind of request that another website can send. Nothing else here accepts one.
+  app.register(async (tokens) => {
+    tokens.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 16 * 1024 }, (_req, text, done) =>
+      done(null, Object.fromEntries(new URLSearchParams(text as string))));
+    tokens.post('/oauth/token', guard((req) => {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const s = (k: string) => (typeof b[k] === 'string' ? b[k] : '');
+      const now = Date.now();
+      const [access, refresh] = [newToken(), newToken()];
+      if (s('resource') && !config.origins.some((o) => mcpUrl(o) === s('resource').replace(/\/$/, ''))) throw new OAuthError('invalid_target', 'These keys only work for this studio.');
+      if (s('grant_type') === 'authorization_code') {
+        const row = db.get<{ tool_id: string; host_id: string; redirect_uri: string; challenge: string; expires_at: number }>('SELECT * FROM ai_codes WHERE code_hash = ?', hashToken(s('code')));
+        // Whatever happens next, a code is only ever tried once.
+        if (row) db.run('DELETE FROM ai_codes WHERE code_hash = ?', hashToken(s('code')));
+        const proof = createHash('sha256').update(s('code_verifier')).digest('base64url');
+        if (!row || row.expires_at < now || row.tool_id !== s('client_id') || row.redirect_uri !== s('redirect_uri') || !safeEqual(proof, row.challenge)) {
+          throw new OAuthError('invalid_grant', 'That approval has expired or was already used. Connect again.');
+        }
+        db.tx(() => {
+          // Connecting the same tool again replaces its keys, so that the list shows it once.
+          db.run('DELETE FROM ai_grants WHERE tool_id = ? AND host_id = ?', row.tool_id, row.host_id);
+          db.run('INSERT INTO ai_grants VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)', newId(), row.tool_id, row.host_id, now, now, hashToken(access), now + HOUR, hashToken(refresh), now);
+        });
+        return { status: 200, body: keys(access, refresh) };
       }
-      db.tx(() => {
-        // Connecting the same tool again replaces its keys, so that the list shows it once.
-        db.run('DELETE FROM ai_grants WHERE tool_id = ? AND host_id = ?', row.tool_id, row.host_id);
-        db.run('INSERT INTO ai_grants VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)', newId(), row.tool_id, row.host_id, now, now, hashToken(access), now + HOUR, hashToken(refresh), now);
-      });
-      return { status: 200, body: keys(access, refresh) };
-    }
-    if (s('grant_type') === 'refresh_token') {
-      const hash = hashToken(s('refresh_token'));
-      const grant = db.get<GrantRow>('SELECT * FROM ai_grants WHERE (refresh_hash = ? OR old_refresh_hash = ?) AND tool_id = ?', hash, hash, s('client_id'));
-      const old = grant && grant.refresh_hash !== hash;
-      if (!grant || grant.used_at < now - IDLE_DAYS * 24 * HOUR || (old && grant.refreshed_at < now - GRACE)) {
-        // An old key turning up later means someone copied it. Cut off both holders; the host can connect again.
-        if (grant) db.run('DELETE FROM ai_grants WHERE id = ?', grant.id);
-        throw new OAuthError('invalid_grant', 'This connection has ended. Connect again.');
+      if (s('grant_type') === 'refresh_token') {
+        const hash = hashToken(s('refresh_token'));
+        const grant = db.get<GrantRow>('SELECT * FROM ai_grants WHERE (refresh_hash = ? OR old_refresh_hash = ?) AND tool_id = ?', hash, hash, s('client_id'));
+        const old = grant && grant.refresh_hash !== hash;
+        if (!grant || grant.used_at < now - IDLE_DAYS * 24 * HOUR || (old && grant.refreshed_at < now - GRACE)) {
+          // An old key turning up later means someone copied it. Cut off both holders; the host can connect again.
+          if (grant) db.run('DELETE FROM ai_grants WHERE id = ?', grant.id);
+          throw new OAuthError('invalid_grant', 'This connection has ended. Connect again.');
+        }
+        db.run('UPDATE ai_grants SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, old_refresh_hash = ?, refreshed_at = ?, used_at = ? WHERE id = ?',
+          hashToken(access), now + HOUR, hashToken(refresh), hash, old ? grant.refreshed_at : now, now, grant.id);
+        return { status: 200, body: keys(access, refresh) };
       }
-      db.run('UPDATE ai_grants SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, old_refresh_hash = ?, refreshed_at = ?, used_at = ? WHERE id = ?',
-        hashToken(access), now + HOUR, hashToken(refresh), hash, old ? grant.refreshed_at : now, now, grant.id);
-      return { status: 200, body: keys(access, refresh) };
-    }
-    throw new OAuthError('unsupported_grant_type', 'Use authorization_code or refresh_token.');
-  }));
+      throw new OAuthError('unsupported_grant_type', 'Use authorization_code or refresh_token.');
+    }));
+  });
 
   /** Whose studio a request to /mcp may act in, or an answer that tells the tool how to connect. */
   return (req: FastifyRequest, reply: FastifyReply): HostRow | null => {

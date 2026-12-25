@@ -1,5 +1,5 @@
 # Signing uses the "Developer ID Application" certificate in your keychain. Notarising reads APPLE_API_KEY, APPLE_API_KEY_ID and
-# APPLE_API_ISSUER from the environment. Nothing about who signs belongs in this file. See docs/MAC-APP.md.
+# APPLE_API_ISSUER from the environment. Nothing about who signs belongs in this file. See documentation/building-the-mac-app.md.
 appId: uk.co.milux.recording-studio
 productName: Recording Studio
 directories: { output: dist, buildResources: build }

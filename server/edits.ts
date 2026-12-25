@@ -12,6 +12,9 @@ export interface Proposal {
   gain?: Record<string, number>; segments: Edit['segments'];
 }
 
+/** Room to play a trailer twice or repeat a clip, but not to fill the disk. */
+const LONGEST = 2;
+
 const EPISODE = /^episode(\.draft)?\.(mp4|m4a)$/;
 
 export class Edits {
@@ -19,12 +22,14 @@ export class Edits {
   private readonly progress = new Map<string, string>();
   private readonly db: Db;
   private readonly storage: Storage;
+  private readonly minFreeBytes: number;
   private readonly changed: (sessionId: string) => void;
   private readonly log: (m: string) => void;
 
-  constructor(db: Db, storage: Storage, changed: (sessionId: string) => void, log: (m: string) => void) {
+  constructor(db: Db, storage: Storage, minFreeBytes: number, changed: (sessionId: string) => void, log: (m: string) => void) {
     this.db = db;
     this.storage = storage;
+    this.minFreeBytes = minFreeBytes;
     this.changed = changed;
     this.log = log;
     db.run("UPDATE takes SET render_status = 'failed', render_error = 'The studio restarted before this finished. Ask for it again.' WHERE render_status = 'working'");
@@ -48,7 +53,10 @@ export class Edits {
       ...(p.gain && { voices: Object.fromEntries(Object.entries(p.gain).map(([id, gain]) => [id, { gain }])) }),
       segments: p.segments,
     };
-    const problems = checkEdit(edit, await this.manifest(take));
+    const manifest = await this.manifest(take);
+    const problems = checkEdit(edit, manifest);
+    const length = edit.segments.reduce((n, s) => n + s.to - s.from, 0);
+    if (length > manifest.duration * LONGEST + 60) problems.push('The episode would be more than twice as long as the recording. Use fewer or shorter segments.');
     if (problems.length) return problems;
     const dir = this.dir(take);
     await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -72,6 +80,7 @@ export class Edits {
     this.queue = this.queue.then(async () => {
       let error: string | null = null;
       try {
+        if ((await this.storage.freeBytes()) < this.minFreeBytes) throw new Error('The server is nearly out of disk space. Delete old recordings, then make the episode again.');
         await render(join(this.dir(take), 'edit.json'), { draft, work: join(this.dir(take), '.work') }, (m) => this.progress.set(take.id, m));
       } catch (e) {
         error = (e instanceof Error ? e.message : String(e)).slice(0, 500);

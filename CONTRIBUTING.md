@@ -20,6 +20,8 @@ npx playwright install chromium
 npm run build && npm start
 ```
 
+Open <http://localhost:3000> and enter the setup code from the terminal. Open the invitation link in another Chrome profile to be your own guest. [Building the Mac app](documentation/building-the-mac-app.md) is separate.
+
 1. Read [CONTEXT.md](CONTEXT.md), and [LESSONS.md](LESSONS.md) for what has gone wrong before.
 2. Write a test that fails without your change.
 3. Run the checks:

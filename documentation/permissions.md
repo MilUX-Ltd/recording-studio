@@ -7,7 +7,7 @@
 | Read the title through an invitation link | Yes | With the link | Yes | No | With the link |
 | Enter the studio | Yes | With the link | Until removed | No | With the link |
 | Start, stop, mark, remove guests | Yes | No | No | No | No |
-| Upload a track | Own tracks | No | Own tracks | No | No |
+| Upload a track | Own tracks | No | Own tracks. Once removed, new ones for a day only | No | No |
 | Download a pack | Yes | No | No | That take, for 7 days | No |
 | Make a pack link | Yes | No | No | No | No |
 

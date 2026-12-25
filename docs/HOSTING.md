@@ -44,8 +44,9 @@ cp .env.example .env
    docker compose logs app
    ```
 
-4. Open the address in the log and enter the setup code.
-5. [Test it from outside](TUNNEL.md#4-test-it-from-outside). If guests cannot see or hear you, add [Cloudflare's relay](TUNNEL.md#if-a-guest-cannot-see-or-hear-you).
+4. Open `https://<your domain>/setup` and enter the setup code from the log. This makes your account.
+5. [Test it from outside](TUNNEL.md#4-test-it-from-outside), then read [before you invite anyone](#before-you-invite-anyone). If guests cannot see or hear you, add [Cloudflare's relay](TUNNEL.md#if-a-guest-cannot-see-or-hear-you).
+6. To download recordings, do not go through the tunnel. From your own computer, run `ssh -L 3000:localhost:3000 you@your-server`, leave it open, and go to <http://localhost:3000>. It is faster, and Cloudflare's free service is not meant for large files.
 
 ## Cloud server
 
@@ -73,7 +74,23 @@ cp .env.example .env
    ```
 
 5. Open `https://<your domain>/setup` and enter the setup code from the log. The first certificate can take a minute.
-6. Test from a second computer on another network, such as a phone hotspot. Record a minute, stop, and check that the files appear.
+6. Test from a second computer on another network, such as a phone hotspot. Record a minute, stop, and check that the files appear. Then read [before you invite anyone](#before-you-invite-anyone).
+
+If people on strict networks cannot connect, the relay may have the wrong address for your server. Some providers give a server a private address and a public one. Set `LOCAL_IP` to the private one and `EXTERNAL_IP` to the public one in `.env`.
+
+## Before you invite anyone
+
+Anyone on the internet can now open your studio's front page. Take ten minutes over these.
+
+- [ ] You have used the setup code, so nobody else can make the first account
+- [ ] Your password is long, and used nowhere else. There is no second step at sign-in
+- [ ] Port 3000 cannot be reached from the internet. `http://<your server's public address>:3000` should not open
+- [ ] Only you can read `.env`, which `chmod 600 .env` does
+- [ ] You sign in to the server itself with a key, not a password, and it installs its own security updates
+- [ ] You know who else could see recordings. [Privacy](PRIVACY.md) has a line for each set-up
+- [ ] You have made a backup and tried to restore it
+
+Nobody independent has checked the security of this software. The [threat model](security/threat-model.md) says what it protects against and what it does not.
 
 ## Split between the two
 
@@ -90,6 +107,8 @@ Uploads pass through the cloud server to your home, so your home download speed 
 Never set `APP_BIND` to `0.0.0.0` or a public address. The studio trusts whatever sits in front of it.
 
 ## Choose where recordings are kept
+
+Do this before you start the studio for the first time. If you leave it out, recordings go into a Docker volume. To change it later, [move the recordings](#move-to-another-computer) as well, or the studio says that they are missing.
 
 Set `RECORDINGS` in `.env` to any folder, including a mounted NAS. It must exist, and user 1000 must be able to write to it:
 
@@ -110,10 +129,80 @@ See [transcripts](TRANSCRIPTS.md). With Docker, use a speech server on this mach
 
 ## Look after it
 
-- **Update:** `git pull && docker compose up -d --build`, with the same services or profile you started with. Do it when nobody is recording. If you forget, browsers wait and carry on when it returns.
-- **Back up:** the recordings folder, and the database in the `data` volume. Stop the studio first, so that nothing changes as you copy.
-- **Add a host or reset a password:** `docker compose exec app node server/cli.ts set "Name" name@example.com`
-- **Free space:** delete sessions you have finished with. The studio refuses to start recording when less than `MIN_FREE_GB` is left.
+Run every command here in the project's folder.
+
+### Change a setting
+
+Edit `.env`, then start the studio again in the way you first did, which is `docker compose --profile tunnel up -d app tunnel` at home or `docker compose up -d` in the cloud. `docker compose restart` is not enough, because it does not read `.env` again.
+
+### Update
+
+Do it when nobody is recording. If you forget, people's computers keep recording and carry on when it returns.
+
+```sh
+git pull
+# Home server
+docker compose --profile tunnel pull tunnel
+docker compose --profile tunnel up -d --build --force-recreate app tunnel
+# Cloud server
+docker compose pull caddy turn
+docker compose up -d --build --force-recreate
+```
+
+Read the [changelog](../CHANGELOG.md) first. Update at least every month or two, because this also brings security fixes for the parts other people make.
+
+### Back up
+
+There are two things to keep: the database, and the recordings. Stop the studio first, so that nothing changes as you copy.
+
+```sh
+docker compose stop app
+docker compose run --rm --no-deps -T --entrypoint tar app -czf - -C /data . > studio-data.tgz
+docker compose run --rm --no-deps -T --entrypoint tar app -cf - -C /recordings . > studio-recordings.tar
+docker compose start app
+```
+
+If you set `RECORDINGS` to a folder of your own, you can back up that folder in your usual way in place of the third line. Include its hidden file. Keep the copies on another machine, and keep them private: they hold everything.
+
+### Restore
+
+On a fresh copy of the project with your `.env`, before you start it:
+
+```sh
+docker compose build app
+docker compose run --rm --no-deps -T --entrypoint tar app -xzf - -C /data < studio-data.tgz
+docker compose run --rm --no-deps -T --entrypoint tar app -xf - -C /recordings < studio-recordings.tar
+```
+
+Then start it as usual. Your old password works, and there is no setup code.
+
+### Move to another computer
+
+The database and the recordings are the same in every way of running the studio, so you can move between them. Stop the old one, copy both, and start the new one.
+
+| | Database | Recordings |
+|---|---|---|
+| Mac app | `~/Library/Application Support/Recording Studio/data` | The folder shown in the app |
+| Docker | The `data` volume | The `recordings` volume, or your `RECORDINGS` folder |
+| From the code | `data`, or your `DATA_DIR` | The same, or your `RECORDINGS_DIR` |
+
+To make the two files that [restore](#restore) needs from a Mac, quit the app and run `tar -czf studio-data.tgz -C <database folder> .` and `tar -cf studio-recordings.tar -C <recordings folder> .` in Terminal. If your web address changes, send guests new links. Delete the old copy once you are sure of the new one.
+
+We have tested this by copying the two folders between two studios, but not yet between a real Mac and a real server.
+
+### Find the files yourself
+
+Recordings are in `sessions`, then a folder for the session, then one for each recording, then `pack`. The folder names are codes. The session's code is at the end of its web address. Copy files out as you like, but do not change or rename anything inside.
+
+### Add a host or reset a password
+
+`docker compose exec app node server/cli.ts set "Name" name@example.com`
+
+It prints a new password. Resetting one also signs that person out everywhere and disconnects their AI tools.
+
+### Free some space
+
+Delete sessions you have finished with. The studio refuses to start recording when less than `MIN_FREE_GB` is left.
 
 ## When something is wrong
 

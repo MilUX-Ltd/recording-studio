@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Db, MarkerRow, SessionRow, TakeRow, TrackRow } from './db.ts';
@@ -10,10 +10,14 @@ import { findGaps, findLag, fitClock } from './sync.ts';
 
 const RATE = 48_000;
 const PROBE_RATE = 8_000;
+/** No honest job takes this long. One that does would hold up every recording after it. */
+const LONGEST_JOB_MS = 6 * 3_600_000;
+/** A guest whose line dropped goes on recording for a while after the host stops. Their own file keeps all of it. */
+const OVERRUN_S = 60;
 
 function run(cmd: string, args: string[], input?: Readable): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], timeout: LONGEST_JOB_MS, killSignal: 'SIGKILL' });
     const out: Buffer[] = [];
     let err = '';
     child.stdout.on('data', (d: Buffer) => out.push(d));
@@ -209,18 +213,26 @@ export class PackBuilder {
   private async build(take: TakeRow, tracks: NamedTrack[]) {
     const pack = this.storage.packDir(take.session_id, take.id);
     const session = this.db.get<SessionRow>('SELECT * FROM sessions WHERE id = ?', take.session_id)!;
-    await rm(join(pack, 'synced'), { recursive: true, force: true });
-    await mkdir(join(pack, 'synced'), { recursive: true, mode: 0o700 });
+    // Made beside the files people may already be using, which stay until these are finished.
+    const fresh = join(pack, '../synced.tmp');
+    const at = (file: string) => join(fresh, basename(file));
+    await rm(fresh, { recursive: true, force: true });
+    await mkdir(fresh, { recursive: true, mode: 0o700 });
+    const longest = (take.stopped_at! - take.started_at) / 1000 + OVERRUN_S;
 
     const items = tracks.map((t) => {
       const info = JSON.parse(t.probe!) as Probe;
       const nominal = t.sample_rate ?? RATE;
-      const { gaps, marks } = t.kind === 'mic' ? findGaps(this.db.marks(t), nominal) : { gaps: [], marks: [] };
-      const clock = t.kind === 'mic' ? fitClock(marks, nominal, t.started_at) : { startMs: t.started_at, rate: nominal };
-      const lost = gaps.reduce((n, g) => n + g.ms, 0) / 1000;
+      let { gaps, marks } = t.kind === 'mic' ? findGaps(this.db.marks(t), nominal) : { gaps: [], marks: [] };
+      let clock = t.kind === 'mic' ? fitClock(marks, nominal, t.started_at) : { startMs: t.started_at, rate: nominal };
+      let lost = gaps.reduce((n, g) => n + g.ms, 0) / 1000;
+      // The marks come from the guest's browser. If they put the sound far from where the track began, they are wrong, and the start time will do.
+      if (!(Math.abs(clock.startMs - t.started_at) < OVERRUN_S * 1000) || !(lost < longest)) {
+        [gaps, clock, lost] = [[], { startMs: t.started_at, rate: nominal }, 0];
+      }
       return { t, info, clock, nominal, gaps, offset: (clock.startMs - take.started_at) / 1000, duration: (info.duration * nominal) / clock.rate + lost };
     });
-    const length = Math.max(...items.map((i) => i.offset + i.duration), 0.1);
+    const length = Math.min(Math.max(...items.map((i) => i.offset + i.duration), 0.1), longest);
 
     // One stem per person: silence where they were absent, rejoined recordings in their true place.
     const people = [...new Map(tracks.map((t) => [t.participant_id, t])).values()];
@@ -249,23 +261,39 @@ export class PackBuilder {
       });
       graph.push(`${sources.map((_, i) => `[a${i}]`).join('')}amix=inputs=${sources.length}:normalize=0,apad=whole_len=${whole},atrim=end_sample=${whole}[out]`);
       await ffmpeg(...inputs, '-filter_complex', graph.join(';'), '-map', '[out]',
-        '-c:a', 'pcm_s24le', '-rf64', 'auto', join(pack, stem));
+        '-c:a', 'pcm_s24le', '-rf64', 'auto', at(stem));
       return stem;
+    };
+    // One track that cannot be read must not cost everyone else theirs. When none can, the fault is ours: a full disk, perhaps.
+    let unreadable: unknown;
+    this.db.run("UPDATE tracks SET error = NULL WHERE take_id = ? AND status = 'ready'", take.id);
+    const tryStem = async (sources: typeof items, stem: string) => {
+      try {
+        return await makeStem(sources, stem);
+      } catch (e) {
+        unreadable = e;
+        this.log(`stem ${stem}: ${String(e)}`);
+        for (const { t } of sources) this.db.run('UPDATE tracks SET error = ? WHERE id = ?', 'Its sound could not be lined up. The file itself is with the others.', t.id);
+        return null;
+      }
     };
     for (const p of people) {
       const mine = items.filter((i) => i.t.participant_id === p.participant_id);
       const mics = mine.filter((i) => i.t.kind === 'mic');
-      if (mics.length) stems.set(p.participant_id, await makeStem(mics, `synced/${p.slug}.wav`));
+      const voice = mics.length ? await tryStem(mics, `synced/${p.slug}.wav`) : null;
+      if (voice) stems.set(p.participant_id, voice);
       const shared = mine.filter((i) => i.t.kind === 'screen' && i.info.audio);
       // The dot cannot appear in anyone's id, so this can never be mistaken for a person.
-      if (shared.length) screenStems.set(p.participant_id, await makeStem(shared, `synced/${p.slug}.screen.wav`));
+      const sound = shared.length ? await tryStem(shared, `synced/${p.slug}.screen.wav`) : null;
+      if (sound) screenStems.set(p.participant_id, sound);
     }
+    if (unreadable && !stems.size && !screenStems.size) throw unreadable;
 
     const video = [];
     for (const item of items.filter((i) => i.t.kind !== 'mic')) {
       const stem = stems.get(item.t.participant_id);
       const aligned = item.t.kind === 'camera' && stem
-        ? await this.alignVideo(join(pack, item.t.file!), join(pack, stem), item.offset, item.info.duration) : null;
+        ? await this.alignVideo(join(pack, item.t.file!), at(stem), item.offset, item.info.duration) : null;
       video.push({
         kind: item.t.kind, file: item.t.file!, participant: item.t.slug,
         offset: round(aligned?.offset ?? item.offset), endOffset: round(aligned?.endOffset ?? aligned?.offset ?? item.offset),
@@ -276,12 +304,12 @@ export class PackBuilder {
     const files = [...stems.values(), ...screenStems.values()];
     if (files.length) {
       // Only for a quick listen, so made the quick way: measure, turn up, and hold back the peaks.
-      const inputs = files.flatMap((f) => ['-i', join(pack, f)]);
+      const inputs = files.flatMap((f) => ['-i', at(f)]);
       const mix = `amix=inputs=${files.length}:normalize=0`;
       const heard = (await measure([...inputs, '-filter_complex', `${mix},ebur128=framelog=quiet`, '-f', 'null', '-'], 'info')).toString();
       const level = Number(/I:\s+(-?[\d.]+) LUFS/.exec(heard)?.[1] ?? -16);
       await ffmpeg(...inputs, '-filter_complex', `${mix},volume=${Math.min(30, -16 - level).toFixed(1)}dB,alimiter=limit=0.84:level=0`,
-        '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '160k', '-movflags', '+faststart', join(pack, 'synced/mix.m4a'));
+        '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '160k', '-movflags', '+faststart', at('synced/mix.m4a'));
     }
 
     const manifest = {
@@ -302,6 +330,8 @@ export class PackBuilder {
         .map((m) => ({ at: round((m.at - take.started_at) / 1000), label: m.label })),
     };
     await copyFile(new URL('../docs/EDITING.md', import.meta.url), join(pack, 'EDITING.md'));
+    await rm(join(pack, 'synced'), { recursive: true, force: true });
+    await rename(fresh, join(pack, 'synced'));
     const tmp = join(pack, 'manifest.json.tmp');
     await writeFile(tmp, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
     await rename(tmp, join(pack, 'manifest.json'));

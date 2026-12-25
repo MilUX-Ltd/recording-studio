@@ -67,6 +67,9 @@ Or ask the guest to try a phone hotspot.
 
 ## Other tunnels
 
-Any service that gives an HTTPS address and supports WebSockets should work. Set `PUBLIC_URL` to the address and `TRUST_PROXY=true`.
+The Mac app works only with Cloudflare. If you run the studio with Docker or from the code, any service that gives an HTTPS address and supports WebSockets should work. We have not tested one.
 
-**Tailscale Funnel** gives a free address ending in `ts.net`, without a domain name: `tailscale funnel 3000`. The traffic stays locked until it reaches your own machine, so Tailscale cannot read it. Its speed is limited, so uploads may take longer. We have not tested it.
+- **Docker:** set `DOMAIN` to the address without `https://`, with the `TURN_URLS` and `STUN_URLS` lines from [home server](HOSTING.md#home-server). Start only the studio, with `docker compose up -d app`, and point the tunnel at `http://localhost:3000`.
+- **From the code:** set `PUBLIC_URL` to the address, `TRUST_PROXY=true` and `STUN_URLS` as above.
+
+**Tailscale Funnel** gives a free address ending in `ts.net`, without a domain name: `tailscale funnel 3000`. The traffic stays locked until it reaches your own machine, so Tailscale cannot read it. Its speed is limited, so uploads may take longer.

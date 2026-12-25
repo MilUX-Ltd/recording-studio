@@ -16,14 +16,14 @@ The studio sends nothing to its authors. There are no analytics, no adverts and 
 |---|---|
 | Mac app, just you | Nobody |
 | Mac app or home server, through **Cloudflare Tunnel**, temporary or your own address | **Cloudflare.** It unlocks web traffic on its way through, including uploads. It is a large company with published terms, and it could be made to hand data over |
-| Home server through a tunnel that does not unlock traffic, such as Tailscale Funnel | Nobody, though the provider sees who connects and when |
+| Home server through a tunnel that does not unlock traffic, such as Tailscale Funnel. We have not tested this one | Nobody, though the provider sees who connects and when |
 | Cloud server | Whoever runs the server for you, because the disk is theirs. Encryption between you and it is your own |
 | Split, with recordings at home | The cloud provider could see uploads pass, but keeps none |
 | Transcripts on this computer, or your own speech server | Nobody |
 | Transcripts by a service | That company hears every voice |
 | An AI tool connected | Whoever runs the assistant sees transcripts, names, session titles and still pictures from edits. If it runs a model on your own machine, nobody |
 
-**For the most private set-up:** a home or office machine, a tunnel that does not unlock traffic or a server you control, transcripts on your own machine, and either no AI tool or one with a local model.
+**For the most private set-up:** a home or office machine, a server you control or a tunnel that does not unlock traffic, transcripts on your own machine, and either no AI tool or one with a local model.
 
 Not for classified or similarly sensitive conversations. Nobody independent has checked the security of this software.
 
