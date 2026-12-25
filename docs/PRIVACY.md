@@ -8,6 +8,7 @@ The studio sends nothing to its authors. There are no analytics, no adverts and 
 |---|---|
 | Each person's recording | First on their own computer, then in your recordings folder. Their copy is deleted once yours is complete |
 | The live call | Straight between people's computers, encrypted. If a relay passes it on, the relay cannot see or hear it. Taking part shows people each other's internet address, as most video calls do |
+| Recordings by other people you gave an account | In the same place as yours. The studio shows them only to the person who made them, but whoever runs the machine could open the files |
 | Names, consent and times | In a small database on the machine that runs the studio |
 
 ## What changes with your choices

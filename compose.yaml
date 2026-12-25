@@ -13,12 +13,14 @@ services:
       CLOUDFLARE_TURN_KEY_ID: ${CLOUDFLARE_TURN_KEY_ID:-}
       CLOUDFLARE_TURN_TOKEN: ${CLOUDFLARE_TURN_TOKEN:-}
       RECORDINGS_DIR: /recordings
+      RECORDINGS_NAME: ${RECORDINGS:-}
+      RUNS_AS: docker
       SPEECH_SERVER: ${SPEECH_SERVER:-}
       SPEECH_KEY: ${SPEECH_KEY:-}
       SPEECH_LANGUAGE: ${SPEECH_LANGUAGE:-en}
       # A model file only makes sense outside Docker, so without a server the choice is left to whoever edits.
       SPEECH_MODEL: ${SPEECH_SERVER:+${SPEECH_MODEL:-}}
-      AI_TOOLS: ${AI_TOOLS:-false}
+      AI_TOOLS: ${AI_TOOLS:-}
       MAX_PARTICIPANTS: ${MAX_PARTICIPANTS:-6}
       MIN_FREE_GB: ${MIN_FREE_GB:-5}
     volumes:

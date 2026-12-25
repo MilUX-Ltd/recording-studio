@@ -79,7 +79,7 @@ export function environment(s: Settings, k: Secrets, at: { data: string; publicU
   const outside = s.reach !== 'here';
   return {
     PORT: String(PORT), HOST: '127.0.0.1', PUBLIC_URL: at.publicUrl, DATA_DIR: at.data, RECORDINGS_DIR: s.recordings, SETUP_TOKEN: k.setupCode,
-    TRUST_PROXY: String(outside), AI_TOOLS: String(s.aiTools),
+    TRUST_PROXY: String(outside), AI_TOOLS: String(s.aiTools), RUNS_AS: 'mac',
     ...(outside && { STUN_URLS: 'stun:stun.cloudflare.com:3478' }),
     ...(outside && s.relayKeyId && k.relayToken && { CLOUDFLARE_TURN_KEY_ID: s.relayKeyId, CLOUDFLARE_TURN_TOKEN: k.relayToken }),
     ...(s.speech === 'here' && at.model && { SPEECH_MODEL: at.model, SPEECH_LANGUAGE: s.language }),

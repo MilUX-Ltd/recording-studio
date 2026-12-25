@@ -88,6 +88,7 @@ export class Edits {
       }
       this.progress.delete(take.id);
       this.db.run('UPDATE takes SET render_status = ?, render_error = ? WHERE id = ?', error ? 'failed' : 'ready', error, take.id);
+      if (!error) this.db.run('UPDATE takes SET downloaded_at = NULL WHERE id = ?', take.id);
       this.changed(take.session_id);
     }).catch((e) => this.log(`render ${take.id}: ${String(e)}`));
   }

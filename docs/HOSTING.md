@@ -196,13 +196,15 @@ Recordings are in `sessions`, then a folder for the session, then one for each r
 
 ### Add a host or reset a password
 
+The owner does this in the studio, in [Settings, People](HOST-GUIDE.md#let-someone-else-use-your-studio). Use the command below if the owner has forgotten their own password.
+
 `docker compose exec app node server/cli.ts set "Name" name@example.com`
 
 It prints a new password. Resetting one also signs that person out everywhere and disconnects their AI tools.
 
 ### Free some space
 
-Delete sessions you have finished with. The studio refuses to start recording when less than `MIN_FREE_GB` is left.
+Each host can [download and delete their recordings](HOST-GUIDE.md#free-some-space) in Settings. The studio refuses to start recording when less than `MIN_FREE_GB` is left.
 
 ## When something is wrong
 

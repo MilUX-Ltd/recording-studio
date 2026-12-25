@@ -3,7 +3,7 @@
 ## What matters
 
 1. Recordings: people's faces, voices and unpublished words.
-2. The host account, which can reach every recording.
+2. Host accounts, which each reach their own recordings, and the owner's, which can remove the others.
 3. Being able to record when the guest is there.
 
 ## Who might cause trouble
@@ -16,6 +16,8 @@ A stranger who finds the site. An AI tool that has been misled. Someone who gets
 |---|---|---|
 | A stranger claims a new studio before its owner | Setup needs a code from the server log, and works once | `access.test.ts` |
 | Password guessing | scrypt, at least 12 characters, 10 attempts in 15 minutes per address or IPv6 network, same delay for unknown accounts | `access.test.ts` in part |
+| An account link leaks | It works once, for a week or a day, and the owner can cancel it. The token is in no log, because it follows the `#` | `hosts.test.ts` |
+| One host reaches another's recordings | Every query is limited to the host's own sessions, the owner's included | `hosts.test.ts` |
 | Another site acts for a signed-in host | SameSite=Strict cookie, and an Origin check on sign-in, every change and the WebSocket. No form posts, except for AI tools' keys | `access.test.ts` |
 | A guest reads or changes someone else's recording | Every track belongs to one participant's token. Guests have no route that reads recordings | `access.test.ts` |
 | An invitation link leaks | It only allows joining, which the host sees. The host can remove people and replace the link | `studio.e2e.ts` |
@@ -41,6 +43,7 @@ A stranger who finds the site. An AI tool that has been misled. Someone who gets
 
 - The relay can send to the server's own public address, because two guests who both need the relay meet there. Do not rely on a firewall rule that trusts the server's own address.
 - A guest can upload up to `MAX_TRACK_GB` for each track. Watch the disk if you invite people you do not know.
+- One host can fill the disk for everyone. The owner sees how much each uses, but cannot set a limit.
 - No second factor for hosts. Use a long, unique password.
 - Recordings are not encrypted at rest. Use disk encryption if the server is not yours.
 - Pack links cannot be withdrawn one at a time. Deleting the session ends them.

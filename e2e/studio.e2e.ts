@@ -298,6 +298,11 @@ test('a 4K camera is recorded in 4K', async ({ browser }) => {
 });
 
 test('a host connects an AI tool after seeing what it may do, and can disconnect it', async ({ request }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('link', { name: 'AI tools' }).click();
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByLabel('Address for AI tools')).toHaveValue('http://localhost:3210/mcp');
   const redirect_uri = 'http://localhost:3210/healthz';
   const { client_id } = await (await request.post('/oauth/register', { data: { client_name: 'Test Assistant', redirect_uris: [redirect_uri] } })).json();
   const verifier = 'v'.repeat(43);
@@ -312,13 +317,58 @@ test('a host connects an AI tool after seeing what it may do, and can disconnect
   expect(back.get('state')).toBe('xyz');
   const keys = await (await request.post('/oauth/token', { form: { grant_type: 'authorization_code', code: back.get('code')!, client_id, redirect_uri, code_verifier: verifier } })).json();
   expect(keys.token_type).toBe('Bearer');
-  await page.goto('/');
-  await page.getByRole('link', { name: 'AI tools' }).click();
+  await page.goto('/settings/ai');
   await expect(page.getByText('Test Assistant')).toBeVisible();
   await shot(page, 'connect');
   await page.getByRole('button', { name: 'Disconnect' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByText('No tools are connected.')).toBeVisible();
+});
+
+test('the owner gives someone an account, who sees nothing of the owner’s, and removes it again', async ({ browser }) => {
+  await page.goto('/settings/people');
+  await page.getByLabel('Who is it for?').fill('Ada');
+  await page.getByRole('button', { name: 'Make an invitation' }).click();
+  const link = await page.getByLabel('Account link').inputValue();
+  const context = await browser.newContext({ baseURL: 'http://localhost:3210' });
+  const ada = await context.newPage();
+  await ada.goto(link);
+  await expect(ada.getByRole('heading', { name: /has given you an account/ })).toBeVisible();
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.getByLabel('Email').fill('ada@example.com');
+  await ada.getByLabel('Password').fill('a long enough password');
+  await ada.getByRole('button', { name: 'Create your account' }).click();
+  await expect(ada.getByRole('button', { name: 'Make a test recording' })).toBeVisible();
+  await ada.getByRole('link', { name: 'Settings' }).click();
+  await expect(ada.getByText('Nothing yet.')).toBeVisible();
+  await expect(ada.getByRole('link', { name: 'People' })).toHaveCount(0);
+  await ada.goto('/settings/account');
+  await ada.getByLabel('Current password').fill('a long enough password');
+  await ada.getByLabel('New password').fill('another long password');
+  await ada.getByRole('button', { name: 'Change password' }).click();
+  await expect(ada.getByText('Your password is changed.')).toBeVisible();
+  await page.goto('/settings/people');
+  await page.getByRole('button', { name: 'Remove Ada' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove them' }).click();
+  await expect(page.getByText('ada@example.com')).toHaveCount(0);
+  await ada.goto('/');
+  await expect(ada.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await context.close();
+});
+
+test('a host downloads a recording, sees that they have, and deletes it to free the space', async () => {
+  await page.goto('/settings/recordings');
+  const row = page.locator('.list li').filter({ hasText: 'Not downloaded yet' }).first();
+  const name = await row.getByRole('link', { name: /^Download/ }).getAttribute('aria-label');
+  const rows = await page.locator('.list li').count();
+  const [download] = await Promise.all([page.waitForEvent('download'), row.getByRole('link', { name: /^Download/ }).click()]);
+  expect(await download.failure()).toBeNull();
+  const same = page.locator('.list li').filter({ has: page.getByRole('link', { name: name!, exact: true }) });
+  await expect(same.getByText(/Downloaded \d/)).toBeVisible({ timeout: 15_000 });
+  await same.getByRole('button', { name: /^Delete/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('You have downloaded it.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete it' }).click();
+  await expect(page.locator('.list li')).toHaveCount(rows - 1);
 });
 
 test('no page has an accessibility fault that a checker can find', async ({ browser }) => {
@@ -340,6 +390,11 @@ test('no page has an accessibility fault that a checker can find', async ({ brow
   await p.goto('/');
   await expect(p.getByLabel('Name your next session')).toBeVisible();
   await check('sessions');
+  for (const [tab, heading] of [['recordings', 'Space'], ['people', 'Accounts'], ['ai', /AI tools are/], ['studio', 'Transcripts'], ['account', 'Change your password']] as const) {
+    await p.goto(`/settings/${tab}`);
+    await expect(p.getByRole('heading', { name: heading })).toBeVisible();
+    await check(`settings, ${tab}`);
+  }
   await p.goto(url);
   await expect(p.getByLabel('Invitation link')).toBeVisible();
   await check('session');

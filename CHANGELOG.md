@@ -18,7 +18,10 @@ First version.
 - Transcripts by themselves, on this computer, on your own speech server or by a service.
 - Recordings can be kept on another disk or a NAS.
 - Hosts choose the words guests agree to.
-- Optional connection for AI tools, over MCP, with skills for recording and editing. Off by default.
+- Optional connection for AI tools, over MCP, with skills for recording and editing. Off until the owner turns it on.
+- Settings in the studio: recordings with their size, download and delete, free space, AI tools, and what the installer chose.
+- Accounts for other people. The owner invites them, resets a password or removes them. Each sees only their own recordings. When a studio is updated, its first account becomes the owner.
+- Downloads include finished episodes.
 - Finished episodes made and played in the studio.
 - Command-line tools to download, transcribe, check, preview and render an edit.
 - The Mac app leads you to a first test recording, then helps you add guests, transcripts and an AI assistant one at a time. It connects to Cloudflare as soon as you paste the command, and checks from outside that guests can get in.
