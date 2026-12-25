@@ -46,7 +46,7 @@ test('findGaps puts lost sound back where it went missing, and is not fooled by 
     }
     const found = findGaps(marks, 48_000);
     assert.deepEqual(found.gaps.map((g) => Math.round(g.at / 48_000 / 10) * 10), [600, 1500, 2400], `${ppm} ppm`);
-    for (const [i, ms] of [300, 40, 550].entries()) assert.ok(Math.abs(found.gaps[i]!.ms - ms) < 15, `${ppm} ppm: ${found.gaps[i]!.ms} for ${ms}`);
+    for (const [i, ms] of [300, 40, 550].entries()) assert.ok(Math.abs(found.gaps[i]!.ms - ms) < 5, `${ppm} ppm: ${found.gaps[i]!.ms} for ${ms}`);
     assert.ok(Math.abs(fitClock(found.marks, 48_000, 0).rate - rate) < 0.2);
   }
   const steady: ClockMark[] = Array.from({ length: 1800 }, (_, i) => [i * 96_000, i * 2000 * (1 + 80e-6)]);

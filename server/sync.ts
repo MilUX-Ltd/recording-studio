@@ -78,7 +78,8 @@ export function findGaps(marks: ClockMark[], nominalRate: number): { gaps: Gap[]
   let whole = marks;
   // Each round measures the drift again without the gaps found so far, which then shows the gaps more exactly.
   for (let round = 0; round < 3; round++) {
-    const floor = late.map((v, i) => v - drift * ideal[i]!);
+    const level = late.map((v, i) => v - drift * ideal[i]!);
+    const floor = [...level];
     for (let i = floor.length - 2; i >= 0; i--) floor[i] = Math.min(floor[i]!, floor[i + 1]!);
     gaps = [];
     // The last few marks have too little after them to confirm anything.
@@ -86,6 +87,11 @@ export function findGaps(marks: ClockMark[], nominalRate: number): { gaps: Gap[]
       const ms = floor[i]! - floor[i - 1]!;
       if (ms >= GAP_MS) gaps.push({ index: i, at: Math.round((marks[i - 1]![0] + marks[i]![0]) / 2), ms });
     }
+    // One mark may have been delivered late, so take the size of each gap from several on both sides.
+    const edges = [0, ...gaps.map((g) => g.index), marks.length];
+    gaps = gaps.map((g, k) => ({
+      ...g, ms: Math.min(...level.slice(g.index, Math.min(g.index + GROUP, edges[k + 2]!))) - Math.min(...level.slice(Math.max(edges[k]!, g.index - GROUP), g.index)),
+    })).filter((g) => g.ms > 0);
     if (gaps.length > MAX_GAPS) gaps = [...gaps].sort((x, y) => y.ms - x.ms).slice(0, MAX_GAPS).sort((x, y) => x.index - y.index);
     let sum = 0;
     let next = 0;
@@ -93,7 +99,26 @@ export function findGaps(marks: ClockMark[], nominalRate: number): { gaps: Gap[]
       while (gaps[next] && gaps[next]!.index <= i) sum += gaps[next++]!.ms;
       return [n, t - sum];
     });
-    drift = nominalRate / fitClock(whole, nominalRate, 0).rate - 1;
+    // Only the slope within each stretch counts, so a gap measured a little wrong does not bend the drift.
+    let sxy = 0;
+    let sxx = 0;
+    const ends = [0, ...gaps.map((g) => g.index), marks.length];
+    for (let e = 1; e < ends.length; e++) {
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (let i = ends[e - 1]!; i + GROUP <= ends[e]!; i += GROUP) {
+        const least = Math.min(...late.slice(i, i + GROUP));
+        xs.push(ideal[late.indexOf(least, i)]!);
+        ys.push(least);
+      }
+      const mx = xs.reduce((n, x) => n + x, 0) / xs.length;
+      const my = ys.reduce((n, y) => n + y, 0) / ys.length;
+      for (const [i, x] of xs.entries()) {
+        sxy += (x - mx) * (ys[i]! - my);
+        sxx += (x - mx) ** 2;
+      }
+    }
+    if (sxx) drift = sxy / sxx;
   }
   return { gaps: gaps.map(({ at, ms }) => ({ at, ms: Math.round(ms * 10) / 10 })), marks: whole };
 }
