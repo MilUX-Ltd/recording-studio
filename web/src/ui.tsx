@@ -75,7 +75,7 @@ export function Uploads() {
     addEventListener('beforeunload', warn);
     return () => removeEventListener('beforeunload', warn);
   }, [up.busy]);
-  if (!up.busy && !up.blocked.length) return null;
+  if (!up.offline && !up.blocked.length && (!up.busy || uploader.live)) return null;
   return (
     <aside class="uploads" aria-live="polite">
       {up.busy && !uploader.live && (
