@@ -199,12 +199,14 @@ export class PackBuilder {
       const info = await probe(partial);
       if (!(info.duration > 0)) throw new Error('The recording is empty.');
       await rename(partial, join(pack, file));
-      this.db.run("UPDATE tracks SET status = 'ready', file = ?, probe = ?, error = NULL WHERE id = ?", file, JSON.stringify(info), track.id);
-      await this.storage.remove(parts);
+      // If the rest arrived meanwhile, this copy is already out of date and the next run makes the whole one.
+      const settled = this.db.run("UPDATE tracks SET status = 'ready', file = ?, probe = ?, error = NULL WHERE id = ? AND total_chunks = ? AND cut_short = ?",
+        file, JSON.stringify(info), track.id, track.total_chunks, track.cut_short);
+      if (settled && !track.cut_short) await this.storage.remove(parts);
     } catch (e) {
       // The uploaded parts stay on disk, so nothing is lost and the host can try again.
       this.log(`track ${track.id}: ${String(e)}`);
-      this.db.run("UPDATE tracks SET status = 'failed', error = ? WHERE id = ?", String(e).slice(0, 500), track.id);
+      this.db.run("UPDATE tracks SET status = 'failed', error = ? WHERE id = ? AND cut_short = ?", String(e).slice(0, 500), track.id, track.cut_short);
       await rm(partial, { force: true });
     }
     this.onChange(take.session_id);

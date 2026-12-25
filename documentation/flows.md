@@ -29,7 +29,7 @@ On any page of the studio the browser looks for unfinished tracks. A Web Lock sh
 
 ## Building the pack
 
-Runs when a take has stopped and every track has arrived, failed, or been closed off by the host. A track that arrives later rebuilds the pack. After a restart, unfinished work is picked up again.
+Runs when a take has stopped and every track has arrived, failed, or been closed off by the host. A track that arrives later rebuilds the pack. A track closed off by the host keeps its pieces, so its guest can still send the rest, and then it is made again in full. After a restart, unfinished work is picked up again.
 
 ## Writing the transcript
 

@@ -382,7 +382,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
       if (req.headers['x-sha256'] !== digest) fail(422, 'The piece arrived damaged. Send it again.');
       const have = db.get<{ sha256: string }>('SELECT sha256 FROM chunks WHERE track_id = ? AND seq = ?', track.id, seq);
       if (have) return have.sha256 === digest ? { ok: true } : fail(409, 'A different piece is already stored there.');
-      if (track.status !== 'receiving') fail(409, 'This track is already complete.');
+      if (track.status !== 'receiving' && !track.cut_short) fail(409, 'This track is already complete.');
       if (usedBytes(track.id) + req.body.length > config.maxTrackBytes) fail(413, 'This track is larger than the server allows.');
       // Recording stops being possible well before the disk is full; uploads may use the last of the margin.
       // Not a final answer, so the browser keeps its copy and tries again.
@@ -413,7 +413,9 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   }, async (req) => {
     const who = requireParticipant(req);
     const track = ownTrack(who, req.params.id);
-    if (track.status !== 'receiving') return { complete: true, missing: [] };
+    // The browser deletes its copy when it hears "complete". That is not true of a track the host cut short.
+    const shorter = track.cut_short && req.body.totalChunks < (track.total_chunks ?? 0);
+    if (shorter || (track.status !== 'receiving' && !track.cut_short)) return { complete: true, missing: [] };
     const gaps = missing(track.id, req.body.totalChunks);
     if (gaps.length) return { complete: false, missing: gaps };
     finishTrack(track, req.body.totalChunks, req.body.marks);
@@ -421,9 +423,9 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     return { complete: true, missing: [] };
   });
 
-  function finishTrack(track: TrackRow, total: number, marks: ClockMark[] | null) {
-    db.run('UPDATE tracks SET status = ?, error = ?, total_chunks = ?, marks = COALESCE(?, marks) WHERE id = ?',
-      total ? 'uploaded' : 'failed', total ? null : 'Nothing was recorded.', total, marks ? JSON.stringify(marks) : null, track.id);
+  function finishTrack(track: TrackRow, total: number, marks: ClockMark[] | null, cutShort = false) {
+    db.run('UPDATE tracks SET status = ?, error = ?, total_chunks = ?, marks = COALESCE(?, marks), cut_short = ? WHERE id = ?',
+      total ? 'uploaded' : 'failed', total ? null : 'Nothing was recorded.', total, marks ? JSON.stringify(marks) : null, Number(cutShort), track.id);
     db.run("UPDATE takes SET pack_status = 'waiting' WHERE id = ?", track.take_id);
     packs.schedule(track.take_id);
   }
@@ -448,7 +450,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     if (!take.stopped_at) fail(409, 'Stop the recording first.');
     for (const t of db.all<TrackRow>("SELECT * FROM tracks WHERE take_id = ? AND status IN ('receiving', 'failed')", take.id)) {
       const count = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM chunks WHERE track_id = ?', t.id)!.n;
-      finishTrack(t, missing(t.id, count)[0] ?? count, null);
+      finishTrack(t, missing(t.id, count)[0] ?? count, null, t.status === 'receiving' || Boolean(t.cut_short));
     }
     db.run("UPDATE takes SET pack_status = 'waiting' WHERE id = ?", take.id);
     packs.schedule(take.id);

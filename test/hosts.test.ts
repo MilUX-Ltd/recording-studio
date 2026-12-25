@@ -138,7 +138,7 @@ test('a studio from before accounts keeps everything, and its first host becomes
   try {
     new Db(dir).close();
     const raw = new DatabaseSync(join(dir, 'studio.db'));
-    raw.exec(`DROP TABLE host_invites; ALTER TABLE hosts DROP COLUMN owner; ALTER TABLE takes DROP COLUMN downloaded_at; PRAGMA user_version = 3;
+    raw.exec(`DROP TABLE host_invites; ALTER TABLE hosts DROP COLUMN owner; ALTER TABLE takes DROP COLUMN downloaded_at; ALTER TABLE tracks DROP COLUMN cut_short; PRAGMA user_version = 3;
       INSERT INTO hosts VALUES ('late', 'Late', 'l@example.com', 'x.y', 20), ('first', 'First', 'f@example.com', 'x.y', 10);
       INSERT INTO sessions (id, host_id, title, guest_token, created_at) VALUES ('s', 'first', 'Kept', 'g', 1);
       INSERT INTO takes (id, session_id, number, started_at) VALUES ('t', 's', 1, 1);`);

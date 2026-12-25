@@ -19,6 +19,7 @@ First version.
 - Recordings can be kept on another disk or a NAS.
 - Hosts choose the words guests agree to.
 - Optional connection for AI tools, over MCP, with skills for recording and editing. Off until the owner turns it on.
+- If the host goes ahead without the end of someone's recording, and that person comes back, the rest still uploads and the recording is made again in full.
 - Settings in the studio: recordings with their size, download and delete, free space, AI tools, and what the installer chose.
 - Accounts for other people. The owner invites them, resets a password or removes them. Each sees only their own recordings. When a studio is updated, its first account becomes the owner.
 - Downloads include finished episodes.

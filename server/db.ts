@@ -81,6 +81,9 @@ const MIGRATIONS = [
   );
   ALTER TABLE takes ADD COLUMN downloaded_at INTEGER;
   `,
+  `
+  ALTER TABLE tracks ADD COLUMN cut_short INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export interface HostRow { id: string; name: string; email: string; password_hash: string; created_at: number; owner: 0 | 1 }
@@ -103,6 +106,8 @@ export interface TrackRow {
   width: number | null; height: number | null; fps: number | null; sample_rate: number | null;
   processed_audio: number | null; started_at: number; marks: string; total_chunks: number | null;
   status: TrackStatus; error: string | null; file: string | null; probe: string | null; created_at: number;
+  /** The host went ahead without the rest. The pieces are kept, in case the guest comes back with it. */
+  cut_short: number;
 }
 export interface MarkerRow { id: string; take_id: string; at: number; label: string }
 

@@ -97,7 +97,7 @@ Videos are usually `.mp4`. Some computers can only record `.mkv` or `.webm`, whi
 
 ### If a guest left too soon
 
-Ask them to open the invitation link again, in the same browser on the same computer. The rest uploads by itself. If they cannot, open **Is an upload stuck?** and select **Use what has arrived**.
+Ask them to open the invitation link again, in the same browser on the same computer. The rest uploads by itself. If they cannot, open **Is an upload stuck?** and select **Use what has arrived**. If they come back later, the rest still uploads and the recording is made again in full.
 
 ### Free some space
 
