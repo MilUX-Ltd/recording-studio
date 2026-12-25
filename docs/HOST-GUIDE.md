@@ -97,11 +97,33 @@ Videos are usually `.mp4`. Some computers can only record `.mkv` or `.webm`, whi
 
 ### If a guest left too soon
 
-Ask them to open the invitation link again, in the same browser on the same computer. The rest uploads by itself. If they cannot, open **Is an upload stuck?** and select **Use what has arrived**.
+Ask them to open the invitation link again, in the same browser on the same computer. The rest uploads by itself. If they cannot, open **Is an upload stuck?** and select **Use what has arrived**. If they come back later, the rest still uploads and the recording is made again in full.
 
 ### Free some space
 
-Deleting a session deletes its recordings from the studio for good. It does not delete copies you downloaded.
+Open **Settings**, then **Recordings**. It shows how much space is free, about how long you can still record, and every recording of yours with its size.
+
+![The Recordings page in Settings, with free space and a Download and Delete button for each recording](images/settings-recordings.png)
+
+1. Select **Download**. You get one `.tar` file with everything: the original video and sound, the lined-up versions, the transcript and any episodes.
+2. Open it and play something from it. The studio says when it has sent the whole file, but only you can check that your copy works.
+3. Select **Delete**. The studio warns you if you have not downloaded the recording since it last changed.
+
+Deleting cannot be undone. It does not touch copies you downloaded. To delete a session and all its recordings at once, use the button at the bottom of its page.
+
+## Let someone else use your studio
+
+The person who made the first account owns the studio. Only the owner sees **People** in Settings.
+
+![The People page in Settings, with a link to send and a list of accounts](images/settings-people.png)
+
+1. Type who it is for, select **Make an invitation**, and send them the link. It works once, for seven days.
+2. They choose their own name, email and password.
+
+They can then invite guests, record, download and delete, and connect their own AI tools. They see only their own sessions. You see their name, email and how much space they use, but not their recordings. You could still reach the files on the server's disk, and their invitation page says so.
+
+- **If they forget their password,** select **New password link** and send it to them. If you forget yours, [reset it on the server](HOSTING.md#add-a-host-or-reset-a-password).
+- **To stop them using it,** select **Remove**. This deletes their recordings too, so ask them to download what they want first.
 
 ## How much space it takes
 

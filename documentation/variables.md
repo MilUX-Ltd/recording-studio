@@ -16,7 +16,9 @@ All are environment variables read by `server/config.ts`. `compose.yaml` fills i
 | `SPEECH_SERVER` | none | A speech server's address | |
 | `SPEECH_KEY` | none | Its key, if it needs one | Yes |
 | `SPEECH_LANGUAGE` | `en` | The language spoken | |
-| `AI_TOOLS` | `false` | Set to `true` to let hosts connect AI tools | |
+| `AI_TOOLS` | none | `true` or `false` decides whether AI tools can connect. Left out, the owner decides in Settings, where it starts off | |
+| `RECORDINGS_NAME` | none | What Settings calls the recordings folder. Compose fills it in, because the path inside Docker means nothing to anyone | |
+| `RUNS_AS` | `code` | `mac` or `docker`, so that Settings can say where to change what it cannot | |
 | `MAX_PARTICIPANTS` | `6` | People in one studio, with the host | |
 | `MAX_TRACK_GB` | `80` | Largest single track | |
 | `MIN_FREE_GB` | `5` | Recording will not start with less free space | |

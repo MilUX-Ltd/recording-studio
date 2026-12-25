@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
-import { mkdir, open, readFile, rename, rm, statfs, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -72,6 +72,19 @@ export class Storage {
 
   async remove(path: string) {
     await rm(path, { recursive: true, force: true });
+  }
+
+  /** Everything a session or recording takes up. */
+  async sizeOf(dir: string): Promise<number> {
+    let total = 0;
+    for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const path = join(dir, e.name);
+      total += e.isDirectory() ? await this.sizeOf(path) : await stat(path).then((s) => s.size, () => 0);
+    }
+    return total;
+  }
+  takeDir(sessionId: string, takeId: string) {
+    return join(this.sessionDir(sessionId), takeId);
   }
 
   async freeBytes(): Promise<number> {

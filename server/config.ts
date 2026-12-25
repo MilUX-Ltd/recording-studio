@@ -22,8 +22,12 @@ export interface Config {
   maxTrackBytes: number;
   minFreeBytes: number;
   setupToken: string;
-  /** Whether AI tools may be connected, over MCP. Off unless whoever installs the studio turns it on. */
-  aiTools: boolean;
+  /** Whether AI tools may be connected, over MCP. Null leaves it to the hosts, in Settings, where it starts off. */
+  aiTools: boolean | null;
+  /** What to call the recordings folder in Settings. Inside Docker the real path means nothing to anyone. */
+  recordingsName: string;
+  /** Which guide tells the host how to change what only the installer can. */
+  runsAs: 'mac' | 'docker' | 'code';
 }
 
 const list = (v: string | undefined) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -68,6 +72,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxTrackBytes: num(env, 'MAX_TRACK_GB', 80) * 1e9,
     minFreeBytes: num(env, 'MIN_FREE_GB', 5) * 1e9,
     setupToken: env.SETUP_TOKEN ?? '',
-    aiTools: env.AI_TOOLS === 'true',
+    aiTools: env.AI_TOOLS ? env.AI_TOOLS === 'true' : null,
+    recordingsName: env.RECORDINGS_NAME ?? '',
+    runsAs: env.RUNS_AS === 'mac' || env.RUNS_AS === 'docker' ? env.RUNS_AS : 'code',
   };
 }

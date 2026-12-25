@@ -24,10 +24,14 @@ Everyone still joins in Chrome, you included.
 
 It is off until you choose it.
 
-- **Mac app:** select **Set up** beside AI assistant, then **Let AI tools connect**.
-- **Server:** set `AI_TOOLS=true` in `.env` and start the studio again.
+- **Mac app:** select **Set up** beside AI tools, then **Let AI tools connect**.
+- **Server:** in the studio, open **Settings**, then **AI tools**, and select **Turn on**. Only the owner can.
 
-**AI tools** then appears at the top of the studio, with the address to copy. It ends in `/mcp`.
+The address to copy is then in **Settings**, under **AI tools**. It ends in `/mcp`. Everyone with an account connects their own tools, which reach only their own recordings.
+
+![The AI tools page in Settings, with the address to copy](images/settings-ai.png)
+
+Whoever runs the server can decide this for good instead, with `AI_TOOLS=true` or `AI_TOOLS=false` in `.env`.
 
 You also need [transcripts](TRANSCRIPTS.md) turned on, or there is nothing to edit from.
 
@@ -46,7 +50,7 @@ The Claude and ChatGPT apps connect over the internet, even on your own Mac. The
 
 These menus change often. If yours looks different, search its help for "custom connector" or "MCP".
 
-To disconnect one, open **AI tools** in the studio and select **Disconnect**. It stops straight away. A tool you have not used for 90 days is disconnected by itself.
+To disconnect one, open **Settings**, then **AI tools**, and select **Disconnect**. It stops straight away. A tool you have not used for 90 days is disconnected by itself.
 
 ## Try saying
 

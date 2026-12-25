@@ -67,6 +67,11 @@ export class Studio {
     return this.db.get<TakeRow>('SELECT * FROM takes WHERE session_id = ? AND stopped_at IS NULL ORDER BY number DESC LIMIT 1', sessionId);
   }
 
+  /** Whether people are being recorded in this session now, rather than one that ended badly long ago. */
+  isRecordingIn(sessionId: string) {
+    return this.rooms.has(sessionId) && Boolean(this.currentTake(sessionId));
+  }
+
   isRecording() {
     return Boolean(this.db.get('SELECT 1 FROM takes WHERE stopped_at IS NULL LIMIT 1')) && [...this.rooms.keys()].some((id) => this.currentTake(id));
   }

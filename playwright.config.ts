@@ -20,6 +20,6 @@ export default defineConfig({
   },
   webServer: {
     command: 'node server/main.ts', url: 'http://localhost:3210/healthz', reuseExistingServer: false,
-    env: { PUBLIC_URL: 'http://localhost:3210', PORT: '3210', DATA_DIR: dataDir, SETUP_TOKEN: 'e2e-setup', MIN_FREE_GB: '1', AI_TOOLS: 'true' },
+    env: { PUBLIC_URL: 'http://localhost:3210', PORT: '3210', DATA_DIR: dataDir, SETUP_TOKEN: 'e2e-setup', MIN_FREE_GB: '1' },
   },
 });

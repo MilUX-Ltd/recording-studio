@@ -141,6 +141,20 @@ test('a lost piece is reported, and the host can finish without it', async () =>
   assert.equal(take.packStatus, 'ready');
   const manifest = JSON.parse(readFileSync(join(s.dir, 'sessions', id, takeId, 'pack/manifest.json'), 'utf8'));
   assert.equal(manifest.participants[0].microphones[0].duration, 2, 'keeps the two seconds before the gap');
+
+  // The guest comes back after all. Their browser deletes its copy as soon as it hears "complete", so that must not be said too early.
+  const again = () => s.call('POST', '/api/studio/tracks/gonemic001/finish', { totalChunks: 5, marks: [] }, bearer(token));
+  assert.deepEqual((await again()).json(), { complete: false, missing: [2, 4] });
+  assert.equal((await packStatus(id)).packStatus, 'ready', 'the host keeps what they had until the rest is here');
+  for (const seq of [2, 4]) {
+    const put = await s.call('PUT', `/api/studio/tracks/gonemic001/chunks/${seq}`, part, { ...bearer(token), 'content-type': 'application/octet-stream', 'x-sha256': sha(part) });
+    assert.equal(put.status, 200);
+  }
+  assert.deepEqual((await again()).json(), { complete: true, missing: [] });
+  await s.packs.idle();
+  const whole = JSON.parse(readFileSync(join(s.dir, 'sessions', id, takeId, 'pack/manifest.json'), 'utf8'));
+  assert.equal(whole.participants[0].microphones[0].duration, 5, 'the whole recording replaces the short one');
+  assert.ok(!existsSync(join(s.dir, 'sessions', id, takeId, 'parts/gonemic001')));
 });
 
 test('a damaged video does not cost the rest of the take, and its pieces are kept', async () => {

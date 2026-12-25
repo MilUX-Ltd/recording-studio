@@ -72,9 +72,21 @@ const MIGRATIONS = [
     refresh_hash TEXT NOT NULL UNIQUE, refreshed_at INTEGER NOT NULL, old_refresh_hash TEXT
   );
   `,
+  `
+  ALTER TABLE hosts ADD COLUMN owner INTEGER NOT NULL DEFAULT 0;
+  UPDATE hosts SET owner = 1 WHERE id = (SELECT id FROM hosts ORDER BY created_at, rowid LIMIT 1);
+  CREATE TABLE host_invites (
+    token_hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, host_id TEXT REFERENCES hosts(id) ON DELETE CASCADE,
+    note TEXT NOT NULL, expires_at INTEGER NOT NULL
+  );
+  ALTER TABLE takes ADD COLUMN downloaded_at INTEGER;
+  `,
+  `
+  ALTER TABLE tracks ADD COLUMN cut_short INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
-export interface HostRow { id: string; name: string; email: string; password_hash: string; created_at: number }
+export interface HostRow { id: string; name: string; email: string; password_hash: string; created_at: number; owner: 0 | 1 }
 export interface SessionRow { id: string; host_id: string; title: string; guest_token: string; created_at: number; consent: string | null }
 export interface ParticipantRow {
   id: string; session_id: string; role: 'host' | 'guest'; name: string; token_hash: string;
@@ -86,12 +98,16 @@ export interface TakeRow {
   id: string; session_id: string; number: number; started_at: number; stopped_at: number | null; transcript_status: 'working' | 'ready' | 'failed' | null; transcript_error: string | null;
   render_status: 'working' | 'ready' | 'failed' | null; render_error: string | null;
   pack_status: 'waiting' | 'building' | 'ready' | 'failed'; pack_error: string | null;
+  /** When everything was last sent to the host in full. Null again once something new is made. */
+  downloaded_at: number | null;
 }
 export interface TrackRow {
   id: string; take_id: string; participant_id: string; kind: TrackKind; mime: string;
   width: number | null; height: number | null; fps: number | null; sample_rate: number | null;
   processed_audio: number | null; started_at: number; marks: string; total_chunks: number | null;
   status: TrackStatus; error: string | null; file: string | null; probe: string | null; created_at: number;
+  /** The host went ahead without the rest. The pieces are kept, in case the guest comes back with it. */
+  cut_short: number;
 }
 export interface MarkerRow { id: string; take_id: string; at: number; label: string }
 
@@ -132,6 +148,13 @@ export class Db {
       this.raw.exec('ROLLBACK');
       throw err;
     }
+  }
+  /** A choice made in Settings. */
+  setting(key: string): string | undefined {
+    return this.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', key)?.value;
+  }
+  set(key: string, value: string) {
+    this.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value);
   }
   /** A value created on first use and kept, such as the signing key. */
   secret(key: string, make: () => string): string {

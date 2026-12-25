@@ -29,15 +29,29 @@ On any page of the studio the browser looks for unfinished tracks. A Web Lock sh
 
 ## Building the pack
 
-Runs when a take has stopped and every track has arrived, failed, or been closed off by the host. A track that arrives later rebuilds the pack. After a restart, unfinished work is picked up again.
+Runs when a take has stopped and every track has arrived, failed, or been closed off by the host. A track that arrives later rebuilds the pack. A track closed off by the host keeps its pieces, so its guest can still send the rest, and then it is made again in full. After a restart, unfinished work is picked up again.
 
 ## Writing the transcript
 
 Runs after a pack is ready, if a speech model or server is set. Each voice is transcribed on its own. A failure is shown with a way to try again, and does not affect the pack.
 
+## Downloading, then deleting
+
+1. The host downloads `pack.tar`, which holds the pack, the edit and any episodes. When the last byte has gone, the take is marked with the time. Making new files clears the mark.
+2. The host deletes the take. **Denied:** still recording, or being worked on, 409; the disk is away, 503. Files go before the row.
+
+The mark shows that the studio sent everything. It cannot show that the file was saved, so the page asks the host to check their copy.
+
+## Giving someone an account
+
+1. The owner makes an invitation. The link holds a random token after the `#`, so it is never sent in a web address. The database keeps its hash for seven days.
+2. The person opens it and chooses a name, email and password. **Denied:** used, cancelled or expired, 404; an email already in use, 409.
+3. A new password link works the same way, for one day. Using it ends that person's sign-ins, studio places and AI connections.
+4. Removing someone locks them out first, then deletes their files, then their account. **Denied:** while they record, 409; the owner, 400.
+
 ## Connecting an AI tool
 
-Only when `AI_TOOLS=true`. **Denied otherwise:** 404.
+Only when the owner has turned it on in Settings, or `AI_TOOLS=true`. **Denied otherwise:** 404, checked on every request, so turning it off works at once.
 
 1. The tool calls `/mcp` without a key and is told where to register and ask.
 2. It registers a name and where to send the answer. **Denied:** anywhere but https, the host's own computer or a known editor.

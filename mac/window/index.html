@@ -57,8 +57,8 @@
     <ul class="rows">
       <li><div><b>Guests</b><p data-show="guests"></p></div><button type="button" data-go="guests" aria-label="Guests: change"></button></li>
       <li><div><b>Transcripts</b><p data-show="speech"></p></div><button type="button" data-go="speech" aria-label="Transcripts: change"></button></li>
-      <li><div><b>AI assistant</b><p data-show="ai"></p></div><button type="button" data-go="ai" aria-label="AI assistant: change"></button></li>
-      <li><div><b>Recordings folder</b><p data-show="folder"></p></div><button type="button" data-go="folder" aria-label="Recordings folder: change">Change</button></li>
+      <li><div><b>AI tools</b><p data-show="ai"></p></div><button type="button" data-go="ai" aria-label="AI tools: change"></button></li>
+      <li><div><b>Recordings</b><p data-show="folder"></p></div><button type="button" data-go="folder" aria-label="Recordings: change">Change</button></li>
     </ul>
     <p class="hint"><button type="button" class="link" data-guide="help">Help with the app</button></p>
     <p class="hint"><span id="version" role="status"></span> <button type="button" class="link" id="find-update">Check for updates</button></p>
@@ -178,7 +178,7 @@
 
   <section data-screen="ai">
     <button type="button" class="link back" data-go="home">Back</button>
-    <h1>AI assistant</h1>
+    <h1>AI tools</h1>
     <p>Set up sessions, record and edit by chatting with Claude, ChatGPT or another assistant. It cannot delete anything, and you approve each one first.</p>
     <p id="ai-needs" class="note"></p>
     <button type="button" class="primary big" id="ai-on">Let AI tools connect</button>
@@ -188,7 +188,7 @@
 
   <section data-screen="folder">
     <button type="button" class="link back" id="folder-back">Back</button>
-    <h1>Recordings folder</h1>
+    <h1>Recordings</h1>
     <p>Use any folder on this Mac, an external disk or a network drive. Allow about 13 GB an hour for each person in 4K, or 6 GB in 1080p.</p>
     <output id="recordings"></output>
     <button type="button" class="primary big" id="choose">Choose a folder</button>

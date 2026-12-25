@@ -8,21 +8,11 @@ import './style.css';
 import { type SessionView, type TakeView, api, clock, message, size } from './api.ts';
 import { GreenRoom, StudioRoom } from './studio.tsx';
 import type { Local } from './studio-client.ts';
-import { CopyButton, Link, Problem, Uploads, ask, go, useAction } from './ui.tsx';
+import { Account, Settings, deleteRecording } from './settings.tsx';
+import { CopyButton, Link, Problem, Uploads, ask, day, field, go, useAction, useLoad } from './ui.tsx';
 import { uploader } from './uploader.ts';
 
-interface Status { needsSetup: boolean; host: { name: string; email: string } | null; version: string; aiTools: boolean }
-
-const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' });
-const field = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? '');
-
-function useLoad<T>(path: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState('');
-  const load = useCallback(() => api<T>('GET', path).then((d) => { setData(d); setError(''); }, (e) => setError(message(e))), [path]);
-  useEffect(() => void load(), [load]);
-  return { data, error, load };
-}
+interface Status { needsSetup: boolean; host: { name: string; email: string; owner: boolean } | null; version: string }
 
 function Setup({ onDone }: { onDone: () => void }) {
   // The Mac app hands the code over after the #, which never leaves the browser.
@@ -114,12 +104,12 @@ function Sessions() {
 
 const KIND = { camera: 'Camera', mic: 'Microphone', screen: 'Screen' };
 
-function Take({ take, reload }: { take: TakeView; reload: () => void }) {
+function Take({ take, title, reload }: { take: TakeView; title: string; reload: () => void }) {
   const { busy, error, run } = useAction();
   const [link, setLink] = useState('');
   const files = `/api/takes/${take.id}/files`;
   const mix = take.files.find((f) => f.path === 'synced/mix.m4a');
-  const total = take.files.reduce((n, f) => n + f.bytes, 0);
+  const total = [...take.files, ...take.episodes].reduce((n, f) => n + f.bytes, 0);
   const failed = take.tracks.some((t) => t.status === 'failed');
   const arriving = take.tracks.some((t) => t.status === 'receiving');
   return (
@@ -160,6 +150,7 @@ function Take({ take, reload }: { take: TakeView; reload: () => void }) {
             <a class="button primary" href={`/api/takes/${take.id}/pack.tar`} download>Download everything ({size(total)})</a>
             <button type="button" disabled={busy} onClick={() => run(async () => setLink((await api<{ url: string }>('POST', `/api/takes/${take.id}/pack-link`)).url))}>Get an editing link</button>
           </div>
+          {take.downloadedAt && <p class="muted">You downloaded this on {day.format(take.downloadedAt)}.</p>}
           {take.transcriptStatus === 'working' && <p role="status">The transcript is being written.</p>}
           {take.transcriptStatus === 'ready' && <p><a href={`${files}/transcript.md`} download>Download the transcript</a></p>}
           {take.transcriptStatus === 'failed' && (
@@ -183,6 +174,7 @@ function Take({ take, reload }: { take: TakeView; reload: () => void }) {
         </>
       )}
       {take.markers.length > 0 && <details><summary>Marked moments</summary><ul>{take.markers.map((m, i) => <li key={i}><span class="mono">{clock(m.at)}</span> {m.label}</li>)}</ul></details>}
+      {take.stoppedAt && <p><button type="button" class="quiet" disabled={busy} onClick={() => run(async () => { if (await deleteRecording({ ...take, title, arriving })) reload(); })}>Delete this recording</button></p>}
       <Problem>{error}</Problem>
     </section>
   );
@@ -241,7 +233,7 @@ function Session({ id }: { id: string }) {
         {data.agreed.length > 0 && <ul>{data.agreed.map((a) => <li key={a.at}>{a.name} agreed on {day.format(a.at)}: “{a.wording}”</li>)}</ul>}
       </details>
       <h2>Recordings</h2>
-      {data.takes.length ? data.takes.map((t) => <Take key={t.id} take={t} reload={load} />) : <p>No recordings yet. They appear here as soon as you start one in the studio.</p>}
+      {data.takes.length ? data.takes.map((t) => <Take key={t.id} take={t} title={data.title} reload={load} />) : <p>No recordings yet. They appear here as soon as you start one in the studio.</p>}
       <Problem>{act.error || error}</Problem>
       <p><button type="button" class="quiet" onClick={async () => await ask(`Delete “${data.title}”?`, 'This deletes the session and all its recordings from the studio. You cannot undo it.', 'Delete it', 'Keep it')
         && act.run(async () => { await api('DELETE', `/api/sessions/${id}`); go('/'); })}>Delete this session</button></p>
@@ -286,39 +278,6 @@ function Approve() {
         <button type="button" class="primary" disabled={busy} onClick={() => decide('allow')}>Connect</button>
         <button type="button" disabled={busy} onClick={() => decide('refuse')}>Do not connect</button>
       </div>
-    </main>
-  );
-}
-
-function AiTools() {
-  const { data, error, load } = useLoad<{ address: string; connected: { id: string; name: string; since: number; usedAt: number }[] }>('/api/ai-tools');
-  const act = useAction();
-  if (!data) return <main><Problem>{error}</Problem></main>;
-  return (
-    <main>
-      <h1>AI tools</h1>
-      <p>Connect an AI assistant to set up sessions, run recordings and edit by chatting. It works with any tool that supports MCP servers, such as Claude, ChatGPT or Cursor.</p>
-      <section class="card">
-        <h2>Connect a tool</h2>
-        <ol>
-          <li>In your AI tool, find where to add a connector or MCP server.</li>
-          <li>Paste this address.</li>
-          <li>The tool opens this studio and asks you to approve it.</li>
-        </ol>
-        <div class="row">
-          <input readOnly aria-label="Address for AI tools" value={data.address} onFocus={(e) => e.currentTarget.select()} />
-          <CopyButton text={data.address}>Copy address</CopyButton>
-        </div>
-        {data.address.startsWith('http:') && <p class="hint">This address works for tools that run on this computer, such as Claude Code or Cursor. The Claude and ChatGPT apps connect over the internet, so they need your studio’s public address.</p>}
-      </section>
-      <h2>Connected tools</h2>
-      {data.connected.length ? (
-        <ul class="list">{data.connected.map((c) => (
-          <li key={c.id}><strong>{c.name}</strong><span class="muted">Last used {day.format(c.usedAt)}.</span>
-            <button type="button" class="quiet" onClick={async () => await ask(`Disconnect ${c.name}?`, 'It stops working straight away. You can connect it again later.', 'Disconnect', 'Keep it') && act.run(() => api('DELETE', `/api/ai-tools/${c.id}`).then(load))}>Disconnect</button></li>
-        ))}</ul>
-      ) : <p>No tools are connected.</p>}
-      <Problem>{act.error}</Problem>
     </main>
   );
 }
@@ -434,9 +393,12 @@ function App() {
   let view;
   if (page === 'join' && id) view = <Join invite={id} onEnter={() => setEntered(true)} />;
   else if (!status) view = <main class="narrow"><Problem>{error}</Problem></main>;
+  else if (page === 'account' && location.hash) view = <Account onDone={() => { go('/'); void refresh(); }} />;
   else if (status.needsSetup) view = <Setup onDone={() => { go('/'); void refresh(); }} />;
   else if (!status.host) view = <Login onDone={refresh} />;
-  else if (page === 'connect' && status.aiTools) view = location.search.includes('client_id=') ? <Approve /> : <AiTools />;
+  else if (page === 'connect' && location.search.includes('client_id=')) view = <Approve />;
+  else if (page === 'connect') view = <Settings page="ai" owner={status.host.owner} email={status.host.email} />;
+  else if (page === 'settings') view = <Settings page={id || 'recordings'} owner={status.host.owner} email={status.host.email} />;
   else if (page === 'studio' && id) view = <HostStudio key={id} id={id} />;
   else if (page === 'sessions' && id) view = <Session key={id} id={id} />;
   else view = <Sessions />;
@@ -447,7 +409,8 @@ function App() {
         <nav>
           <Link to="/" class="brand">Recording Studio</Link>
           <span class="gap" />
-          {status?.host && status.aiTools && <Link to="/connect">AI tools</Link>}
+          {status?.host && <Link to="/">Sessions</Link>}
+          {status?.host && <Link to="/settings">Settings</Link>}
           {status?.host && <button type="button" class="quiet" onClick={() => api('POST', '/api/logout').then(refresh)}>Sign out</button>}
         </nav>
       )}

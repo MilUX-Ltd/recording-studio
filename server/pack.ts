@@ -127,7 +127,7 @@ export class PackBuilder {
       if (!take || take.pack_status !== 'ready') return;
       try {
         await transcribe(this.storage.packDir(take.session_id, takeId), speech, () => {});
-        this.db.run("UPDATE takes SET transcript_status = 'ready' WHERE id = ?", takeId);
+        this.db.run("UPDATE takes SET transcript_status = 'ready', downloaded_at = NULL WHERE id = ?", takeId);
       } catch (e) {
         const reason = e instanceof Error ? e.message : String(e);
         this.log(`transcript ${takeId}: ${reason}`);
@@ -170,7 +170,7 @@ export class PackBuilder {
     try {
       await this.build(fresh, all.filter((t) => t.status === 'ready'));
       // A late upload may have set the take back to waiting while we worked; leave that alone.
-      this.db.run("UPDATE takes SET pack_status = 'ready' WHERE id = ? AND pack_status = 'building'", takeId);
+      this.db.run("UPDATE takes SET pack_status = 'ready', downloaded_at = NULL WHERE id = ? AND pack_status = 'building'", takeId);
       this.listen(takeId);
     } catch (e) {
       this.log(`pack ${takeId}: ${String(e)}`);
@@ -199,12 +199,14 @@ export class PackBuilder {
       const info = await probe(partial);
       if (!(info.duration > 0)) throw new Error('The recording is empty.');
       await rename(partial, join(pack, file));
-      this.db.run("UPDATE tracks SET status = 'ready', file = ?, probe = ?, error = NULL WHERE id = ?", file, JSON.stringify(info), track.id);
-      await this.storage.remove(parts);
+      // If the rest arrived meanwhile, this copy is already out of date and the next run makes the whole one.
+      const settled = this.db.run("UPDATE tracks SET status = 'ready', file = ?, probe = ?, error = NULL WHERE id = ? AND total_chunks = ? AND cut_short = ?",
+        file, JSON.stringify(info), track.id, track.total_chunks, track.cut_short);
+      if (settled && !track.cut_short) await this.storage.remove(parts);
     } catch (e) {
       // The uploaded parts stay on disk, so nothing is lost and the host can try again.
       this.log(`track ${track.id}: ${String(e)}`);
-      this.db.run("UPDATE tracks SET status = 'failed', error = ? WHERE id = ?", String(e).slice(0, 500), track.id);
+      this.db.run("UPDATE tracks SET status = 'failed', error = ? WHERE id = ? AND cut_short = ?", String(e).slice(0, 500), track.id, track.cut_short);
       await rm(partial, { force: true });
     }
     this.onChange(take.session_id);

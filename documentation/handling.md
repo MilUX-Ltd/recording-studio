@@ -8,7 +8,8 @@ Recordings of people are personal data. If you run a studio in the UK or EU, you
 | Name, the words agreed to, and time of consent | To label tracks and show that the person agreed | `studio.db` | The host deletes the session |
 | Transcripts, edits and episodes | To edit | Recordings folder | The host deletes the session |
 | AI tools a host connected | To let them in | `studio.db`, keys as hashes | Disconnected, or unused for 90 days |
-| Host's name and email | To sign in | `studio.db` | Removed by hand |
+| Host's name and email | To sign in | `studio.db` | The owner removes the account |
+| Account invitations: who they are for | So the owner can cancel one | `studio.db`, links as hashes | Used, cancelled, or a week old |
 | IP addresses | Limiting repeated attempts | Memory only. Caddy and coturn may keep their own logs | Restart |
 
 - Nothing is sent to an outside service unless whoever installs the studio chooses one: a tunnel, a relay, a transcription service or an AI tool. There are no analytics and no outside fonts or scripts. The Mac app also asks GitHub for new versions, which shows GitHub its internet address and nothing else. [Privacy](../docs/PRIVACY.md) says what each choice means.
