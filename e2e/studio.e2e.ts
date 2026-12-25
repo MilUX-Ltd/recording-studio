@@ -355,3 +355,59 @@ test('no page has an accessibility fault that a checker can find', async ({ brow
   await check('studio');
   await context.close();
 });
+
+/** The loudness of a stretch of a sound file, in decibels. */
+const loudness = (file: string, from: number, seconds: number) =>
+  Number(/max_volume: (-?[\d.]+)/.exec(spawnSync('ffmpeg', ['-ss', String(from), '-t', String(seconds), '-i', file, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)?.[1] ?? -99);
+
+/** Fills the browser's storage. A private window, which is what these tests use, refuses at about 1 GB while claiming to have more. */
+const fill = (p: Page, leaveMb: number) => p.evaluate(async (leave) => {
+  const db = await new Promise<IDBDatabase>((done) => {
+    const q = indexedDB.open('filler', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('c');
+    q.onsuccess = () => done(q.result);
+  });
+  const change = (work: (c: IDBObjectStore) => void) => new Promise<boolean>((done) => {
+    const t = db.transaction('c', 'readwrite');
+    work(t.objectStore('c'));
+    t.oncomplete = () => done(true);
+    t.onerror = t.onabort = () => done(false);
+  });
+  const piece = (kb: number) => new Blob(Array(kb).fill(crypto.getRandomValues(new Uint8Array(1024))));
+  let n = 0;
+  for (const kb of [20_000, 1000, 100]) while (n < 5000 && await change((c) => c.put(piece(kb), n))) n++;
+  for (let i = 1; i <= leave; i++) await change((c) => c.delete(50 + i - 1));
+  return n;
+}, leaveMb);
+
+test('a full disk costs the guest nothing, and the host hears of it only while it matters', async ({ browser }) => {
+  for (const [name, spare] of [['Uma', 0], ['Vic', 6]] as const) {
+    const { url, invite } = await newSession(`Full disk, ${name}`);
+    const guest = await join_(browser, invite, name);
+    await expect(guest.getByText('Your microphone is working.')).toBeVisible();
+    expect(await fill(guest, spare)).toBeGreaterThan(50);
+    await enter(guest);
+    await page.getByRole('link', { name: 'Go to the studio' }).click();
+    await enter(page);
+    await expect.poll(() => playing(page), { timeout: 20_000 }).toBe(1);
+    await page.getByRole('button', { name: 'Start recording' }).click();
+    if (spare) {
+      // Room for a few seconds. After that, only giving up copies the server already has can keep it going.
+      await page.waitForTimeout(30_000);
+      await expect(guest.getByText('cannot save the recording')).toBeHidden();
+      await expect(page.getByRole('heading', { name: 'Pause the conversation' })).toBeHidden();
+    } else {
+      await expect(guest.getByText('cannot save the recording')).toBeVisible();
+      await expect(page.getByText(`${name}’s computer has stopped saving the recording.`, { exact: true })).toBeVisible({ timeout: 25_000 });
+    }
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await expect(guest.getByText(/recording is uploaded/)).toBeVisible({ timeout: 30_000 });
+    await guest.context().close();
+    const { dir, manifest } = await packOf(url, `full-${name}`);
+    expect(manifest.participants.every((p) => p.stem)).toBe(true);
+    // With no room at all, Chrome loses pictures too, but never the voice.
+    const voice = join(dir, manifest.participants.find((p) => p.name === name)!.stem!);
+    expect(loudness(voice, manifest.duration - 3, 2.5)).toBeGreaterThan(-40);
+    if (spare) expect(manifest.video.find((v) => v.participant === name.toLowerCase())!.duration).toBeGreaterThan(manifest.duration - 1);
+  }
+});

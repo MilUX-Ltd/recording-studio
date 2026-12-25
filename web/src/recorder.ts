@@ -12,31 +12,44 @@ const newTrackId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b)
 class TrackWriter {
   private seq = 0;
   savedAt = performance.now();
-  private tail: Promise<unknown>;
+  private tail: Promise<void>;
   readonly track: LocalTrack;
   private readonly onError: (m: string) => void;
   constructor(track: LocalTrack, onError: (m: string) => void) {
     this.track = track;
     this.onError = onError;
-    this.tail = store.saveTrack(track).then(() => uploader.begin(track));
-    this.tail.catch(() => this.failed());
+    // Whatever the disk says, the upload begins. A piece that cannot be stored can still be sent.
+    this.tail = store.saveTrack(track).then(() => {}, () => this.failed()).then(() => uploader.begin(track));
   }
   private failed() {
-    this.onError('Your computer cannot save the recording. It may be out of disk space. Tell your host, free some space, then ask them to stop and start again.');
+    this.onError('Your computer cannot save the recording. It may be out of disk space, or this may be a private window. Tell your host and keep this page open.');
   }
-  write(blob: Blob) {
-    if (!blob.size) return;
-    const seq = this.seq++;
-    this.tail = this.tail
-      .then(() => store.addChunk({ trackId: this.track.id, seq, blob }))
-      .then(() => {
+  write(data: Blob | Uint8Array<ArrayBuffer>) {
+    const size = data instanceof Blob ? data.size : data.byteLength;
+    if (!size) return;
+    // Nothing in here may throw, or every later piece would be skipped.
+    this.tail = this.tail.then(async () => {
+      const at = { trackId: this.track.id, seq: this.seq };
+      const save = () => store.addChunk({ ...at, blob: data instanceof Blob ? data : new Blob([data]) });
+      try {
+        await save().catch(async () => {
+          await uploader.freeSpace();
+          await save();
+        });
         this.savedAt = performance.now();
-        uploader.add(this.track.id, seq, blob.size);
-      });
-    this.tail.catch(() => this.failed());
+      } catch {
+        this.failed();
+        const bytes = data instanceof Blob ? await data.arrayBuffer().then((b) => new Uint8Array(b), () => null) : data;
+        // Chrome could not keep it either. The pieces on both sides still play.
+        if (!bytes) return;
+        store.hold({ ...at, bytes });
+      }
+      this.seq++;
+      uploader.add(at.trackId, at.seq, size);
+    });
   }
   async close() {
-    await this.tail.catch(() => {});
+    await this.tail;
     this.track.totalChunks = this.seq;
     await store.saveTrack(this.track).catch(() => this.failed());
     uploader.finish(this.track);
@@ -88,7 +101,13 @@ export async function recordMic(
   let held = 0;
   let heardAt = performance.now();
   const flush = () => {
-    writer.write(new Blob(parts));
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      all.set(p, at);
+      at += p.length;
+    }
+    writer.write(all);
     parts = [];
     held = 0;
   };

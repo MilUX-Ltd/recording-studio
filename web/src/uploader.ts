@@ -18,6 +18,8 @@ class Job {
   queue: { seq: number; bytes: number }[] = [];
   total: number | null = null;
   newest = -1;
+  /** Safe on the server, with a copy still here. */
+  sent: number[] = [];
   wake: () => void = () => {};
   readonly track: LocalTrack;
   constructor(track: LocalTrack) {
@@ -31,6 +33,7 @@ export class Uploader {
   private waiting: { urgent: boolean; go: () => void }[] = [];
   private listeners = new Set<() => void>();
   private tight = false;
+  private full = false;
   state: UploadState = { pendingBytes: 0, pendingChunks: 0, blocked: [], offline: false };
   /** While people are talking, video uploads give way to the call. */
   live = false;
@@ -118,14 +121,14 @@ export class Uploader {
           for (const seq of res.missing) {
             const chunk = await store.chunk(track.id, seq);
             if (!chunk) throw new ApiError(409, 'Part of it is missing from this computer.');
-            job.queue.push({ seq, bytes: chunk.blob.size });
+            job.queue.push({ seq, bytes: chunk.byteLength });
           }
           this.emit();
         } else {
           await new Promise<void>((r) => (job.wake = r));
         }
       }
-      await store.dropTrack(track.id);
+      await store.dropTrack(track.id).catch(() => {});
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       this.emit({ blocked: [...this.state.blocked, { track, reason }] });
@@ -139,9 +142,8 @@ export class Uploader {
     await this.slot(job.track.kind === 'mic');
     try {
       for (let i = 0; i < 5 && this.live && job.track.kind !== 'mic' && this.congested(); i++) await wait(2000);
-      const chunk = await store.chunk(job.track.id, item.seq);
-      if (!chunk) throw new ApiError(409, 'Part of it is missing from this computer.');
-      const data = await chunk.blob.arrayBuffer();
+      const data = await store.chunk(job.track.id, item.seq);
+      if (!data) throw new ApiError(409, 'Part of it is missing from this computer.');
       const sha = hex(await crypto.subtle.digest('SHA-256', data));
       await this.retry(async () => {
         let res: Response;
@@ -156,6 +158,7 @@ export class Uploader {
         if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Error ${res.status}`);
       });
       job.queue = job.queue.filter((q) => q !== item);
+      job.sent.push(item.seq);
       await this.makeRoom(job, item.seq);
       this.emit();
     } finally {
@@ -167,10 +170,21 @@ export class Uploader {
   private async makeRoom(job: Job, seq: number) {
     if (seq % 15 === 0) {
       const { usage = 0, quota = Infinity } = (await navigator.storage?.estimate?.()) ?? {};
-      this.tight = usage > quota * 0.6;
+      this.tight = this.full || usage > quota * 0.6;
     }
-    // The newest piece always stays: after a crash it is how we know where the track ended.
-    if (this.tight && seq < job.newest) await store.dropChunk(job.track.id, seq);
+    if (this.tight) await this.dropSent(job).catch(() => {});
+  }
+  /** The newest piece always stays: after a crash it is how we know where the track ended. */
+  private async dropSent(job: Job) {
+    const spare = job.sent.filter((seq) => seq < job.newest);
+    if (!spare.length) return;
+    job.sent = job.sent.filter((seq) => !spare.includes(seq));
+    await store.dropChunks(job.track.id, spare);
+  }
+  /** The disk has refused a piece. Give up every copy that the server already has, and keep no more from now on. */
+  async freeSpace() {
+    this.full = this.tight = true;
+    await Promise.all([...this.jobs.values()].map((job) => this.dropSent(job).catch(() => {})));
   }
 
   private async retry<T>(fn: () => Promise<T>): Promise<T> {

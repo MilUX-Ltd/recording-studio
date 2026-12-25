@@ -7,7 +7,7 @@ const WORDS: Record<RiskCode, (whose: string, who: string) => [what: string, fix
   microphone: (whose) => [`${whose} microphone has stopped.`, 'Plug it back in, then leave the studio and come back in.'],
   camera: (whose) => [`${whose} camera has stopped. The voice is still being recorded.`, 'Plug it back in, then leave the studio and come back in.'],
   silent: (whose) => [`No sound is coming from ${whose === 'Your' ? 'your' : whose} microphone.`, 'Check that it is switched on, and not muted on the microphone or headset itself.'],
-  saving: (whose) => [`${whose} computer has stopped saving the recording.`, 'Free some disk space, then leave the studio and come back in.'],
+  saving: (whose) => [`${whose} computer has stopped saving the recording.`, 'Free some disk space and keep the page open. Until then, a closed page would lose what has not uploaded.'],
   space: (whose) => [`${whose} computer is nearly full.`, 'Free some disk space. Recording stops when it runs out.'],
   refused: (whose) => [`Part of ${whose === 'Your' ? 'your' : whose} recording cannot be uploaded.`, 'Keep the tab open and choose “Save a copy” when the recording ends.'],
   closed: (_, who) => [`${who} closed the studio and is not being recorded.`, 'Open the invitation link again on the same computer. The rest uploads by itself.'],

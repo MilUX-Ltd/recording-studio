@@ -185,7 +185,7 @@ export function StudioRoom(props: { token: string; name: string; local: Local; i
       <main class="narrow">
         <h1>{uploads.busy ? 'Nearly done' : 'You have left the studio'}</h1>
         {s.closedReason && <p>{s.closedReason}</p>}
-        <p>{uploads.busy ? 'Your recording is still uploading. Keep this tab open until it finishes.' : 'Everything you recorded is uploaded. You can close this tab.'}</p>
+        <p>{uploads.busy ? 'Your recording is still uploading. Keep this tab open until it finishes.' : uploads.blocked.length ? 'Part of your recording could not be uploaded. Save a copy before you close this tab, and tell your host.' : 'Everything you recorded is uploaded. You can close this tab.'}</p>
         <button type="button" onClick={props.onLeave}>{s.role === 'host' ? 'See your recordings' : 'Go back in'}</button>
       </main>
     );
@@ -247,7 +247,7 @@ export function StudioRoom(props: { token: string; name: string; local: Local; i
         ))}
       </div>
       {!s.peers.length && !recorded && <p class="muted">{isHost ? 'Nobody else is here yet. Copy the invitation and send it to your guests.' : 'Your host is not here yet. Stay on this page and they will appear.'}</p>}
-      {!isHost && recorded && !s.take && !uploads.busy && <p role="status">Your recording is uploaded. You can leave whenever your host is ready.</p>}
+      {!isHost && recorded && !s.take && !uploads.busy && !uploads.blocked.length && <p role="status">Your recording is uploaded. You can leave whenever your host is ready.</p>}
       {s.take && s.marked.length > 0 && <p class="muted" role="status">Marked “{s.marked.at(-1)!.label}” at <span class="mono">{clock(s.marked.at(-1)!.at)}</span></p>}
       {isHost && !s.take && waiting.length > 0 && <p class="muted">Still uploading: {waiting.map((p) => p.name).join(', ')}. Ask them to keep the tab open.</p>}
       <footer>
