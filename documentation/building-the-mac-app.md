@@ -37,13 +37,13 @@ Set this up once, with an [Apple Developer](https://developer.apple.com) account
 
 1. Change the version in `package.json`, `mac/package.json` and both lock files, record what changed in `CHANGELOG.md`, and merge that to `main`.
 2. Run the **Mac app** workflow on `main`. When it has passed, copy the number at the end of its address.
-3. On the Mac that signs, from an up-to-date copy of `main`:
+3. On the Mac that signs, from an up-to-date copy of `main`, in its own Terminal app. Over a remote connection macOS cannot ask to use the certificate, and signing stops with `errSecInternalComponent`:
 
    ```sh
    sh mac/scripts/release.sh 1234567890
    ```
 
-   It downloads that build, signs it, waits for Apple to approve it, checks that a Mac would open it without a warning, and makes a draft release. Apple usually takes minutes, and sometimes hours. If you have more than one certificate, name the one to use in `SIGN_AS`.
+   It downloads that build, signs it, waits for Apple to approve it, checks that a Mac would open it without a warning, and makes a draft release. Apple usually takes minutes, and sometimes hours. The first time, macOS asks whether `codesign` may use your key. **Always Allow** saves being asked for every part of the app. If you have more than one certificate, name the one to use in `SIGN_AS`. If you saved the password under another name, give that in `NOTARY_PROFILE`.
 4. Try the `.dmg` from the draft. Keep all three files in it: the `.zip` and `update.json` are what installed apps download.
 5. Publish the draft as the latest release. This is the moment that installed apps start to update. Do not mark it as a pre-release, or they will not see it.
 
