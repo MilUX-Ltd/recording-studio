@@ -8,7 +8,7 @@ This guide uses Cloudflare Tunnel, because it is free and lets you use your own 
 
 ## You need
 
-- A domain name. Any will do, and a new one costs a few pounds a year
+- A domain name. Any will do, and a new one costs about £10 a year
 - A free [Cloudflare account](https://dash.cloudflare.com/sign-up), with that domain added to it. Cloudflare walks you through this. If you buy the domain from Cloudflare, it is done already
 
 ## 1. Make the tunnel
@@ -27,9 +27,9 @@ This guide uses Cloudflare Tunnel, because it is free and lets you use your own 
 
 ## 3. Tell the studio
 
-**Mac app.** Stop the studio. Choose **Guests, using my own web address**, enter the address and paste the token. Start the studio.
+**Mac app.** Select **Invite guests**, then **Set up my address**. The app takes you through these same steps, finds the token in the command you paste, and checks the address.
 
-![The web address and tunnel token in the Mac app](images/mac-app-own-address.png)
+![Pasting the command from Cloudflare into the Mac app](images/mac-app-own-address.png)
 
 **Docker.** Follow [home server](HOSTING.md#home-server).
 
@@ -55,7 +55,7 @@ Cloudflare's relay suits a studio at home. The first 1,000 GB each month are fre
 
 1. In the Cloudflare dashboard, find **Realtime**, then **TURN Server**, and create a TURN key.
 2. Copy its key ID and its secret, which the studio calls the relay token. The secret is shown once.
-3. In the Mac app, open **If a guest cannot see or hear you** and paste both. With Docker or the code, set `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_TOKEN` in `.env`.
+3. In the Mac app, select **Change** beside Guests, then **If a guest cannot see or hear you**, and paste both. With Docker or the code, set `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_TOKEN` in `.env`.
 
 Or ask the guest to try a phone hotspot.
 

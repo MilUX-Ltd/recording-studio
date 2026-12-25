@@ -7,65 +7,186 @@
 <link rel="stylesheet" href="window.css">
 </head>
 <body>
-<header>
-  <div>
-    <h1 id="status">Checking</h1>
-    <p id="detail"></p>
-  </div>
-  <div class="actions">
-    <button id="open" class="primary" hidden>Open the studio in Chrome</button>
-    <button id="start" class="primary" hidden>Start the studio</button>
-    <button id="stop" hidden>Stop</button>
-  </div>
-</header>
 <p id="problem" role="alert" hidden></p>
-<form id="form">
-  <p id="locked" class="hint" hidden>Stop the studio to change these settings.</p>
-  <fieldset>
-    <legend>Where should recordings be kept?</legend>
-    <p class="hint">Any folder on this Mac, an external disk or a network drive. Allow about 13 GB an hour for each person in 4K, or 6 GB in 1080p.</p>
-    <div class="row"><output id="recordings"></output><button type="button" id="choose">Choose a folder</button></div>
-  </fieldset>
-  <fieldset>
-    <legend>Who will you record with?</legend>
-    <label class="choice"><input type="radio" name="reach" value="here"> <span><b>Just me, on this Mac</b><small>A good way to look around first.</small></span></label>
-    <label class="choice"><input type="radio" name="reach" value="temporary"> <span><b>Guests, using a temporary address</b><small>Free, with no account. The address changes each time you start the studio, so send invitations on the day and keep the studio running until every upload has finished. Good for a trial.</small></span></label>
-    <label class="choice"><input type="radio" name="reach" value="own"> <span><b>Guests, using my own web address</b><small>Best for regular use. Needs a domain name and a free Cloudflare account.</small></span></label>
-    <div class="more" data-for="reach=own">
-      <p><button type="button" class="link" id="tunnel-guide">Follow the step-by-step guide</button>, then fill these in.</p>
-      <label>Web address<input name="address" placeholder="studio.example.com" autocomplete="off" spellcheck="false"></label>
-      <label>Tunnel token<input name="tunnelToken" type="password" autocomplete="off"></label>
+<main>
+
+  <!-- The first run: from opening the app to a recording that works. -->
+  <section data-screen="welcome">
+    <h1>Record your first conversation</h1>
+    <p>Start with a one-minute test on your own. You can invite people once you have seen it work.</p>
+    <ol class="steps">
+      <li>Start the studio on this Mac</li>
+      <li>Make your account, in Chrome</li>
+      <li>Record yourself for a minute</li>
+    </ol>
+    <div id="needs-chrome" class="note" hidden>
+      <p><b>You need Google Chrome first.</b> The studio records in Chrome. Install it, then come back here.</p>
+      <button type="button" data-guide="chrome">Get Chrome</button>
     </div>
-    <details class="more" data-for="reach=temporary,own">
-      <summary>If a guest cannot see or hear you</summary>
-      <p class="hint">Some office networks block direct calls. Cloudflare can pass the call on instead, still encrypted. The guide explains how to get these.</p>
+    <button type="button" id="begin" class="primary big">Start</button>
+    <p class="hint">Recordings go in <b data-show="folder"></b>. <button type="button" class="link" data-go="folder">Change</button></p>
+  </section>
+
+  <section data-screen="first">
+    <h1 id="first-title"></h1>
+    <p id="first-text"></p>
+    <ol class="steps">
+      <li id="step-on">Start the studio on this Mac</li>
+      <li id="step-account">Make your account, in Chrome</li>
+      <li id="step-recorded">Record yourself for a minute</li>
+    </ol>
+    <button type="button" id="first-open" class="primary big" data-open></button>
+    <button type="button" id="first-done" class="primary big" hidden>Carry on</button>
+    <p class="hint" id="skip-line"><button type="button" class="link" id="skip">Skip the test</button></p>
+  </section>
+
+  <!-- Every other time. -->
+  <section data-screen="home">
+    <div class="status">
+      <div><h1 id="status"></h1><p id="detail"></p></div>
+      <button type="button" id="stop">Stop</button>
+    </div>
+    <button type="button" id="start" class="primary big">Start the studio</button>
+    <button type="button" id="open" class="primary big" data-open>Open the studio in Chrome</button>
+    <h2>Add what you need</h2>
+    <ul class="rows">
+      <li><div><b>Guests</b><p data-show="guests"></p></div><button type="button" data-go="guests" aria-label="Guests: change"></button></li>
+      <li><div><b>Transcripts</b><p data-show="speech"></p></div><button type="button" data-go="speech" aria-label="Transcripts: change"></button></li>
+      <li><div><b>AI assistant</b><p data-show="ai"></p></div><button type="button" data-go="ai" aria-label="AI assistant: change"></button></li>
+      <li><div><b>Recordings folder</b><p data-show="folder"></p></div><button type="button" data-go="folder" aria-label="Recordings folder: change">Change</button></li>
+    </ul>
+    <p class="hint"><button type="button" class="link" data-guide="help">Help with the app</button></p>
+  </section>
+
+  <section data-screen="guests">
+    <button type="button" class="link back" data-go="home">Back</button>
+    <h1>Invite guests</h1>
+    <p>Guests join in Chrome with a link. For that, your studio needs a web address. Nothing changes on your router.</p>
+    <div class="option">
+      <h2>Try it today</h2>
+      <p>Get a free address now, with no account. It changes each time you start the studio, so send your invitation on the day.</p>
+      <button type="button" class="primary" id="temporary">Get a temporary address</button>
+    </div>
+    <div class="option">
+      <h2>Use your own address</h2>
+      <p>Your links always work, so you can invite people ahead. You need a domain name and a free Cloudflare account. It takes about 15 minutes, once.</p>
+      <button type="button" data-go="own-1">Set up my address</button>
+    </div>
+    <button type="button" class="link" id="relay-link" data-go="relay">If a guest cannot see or hear you</button>
+    <button type="button" class="link" id="just-me" hidden>Go back to just this Mac</button>
+    <p class="hint">Both use Cloudflare, which can see recordings as they upload. It cannot see the live call. <button type="button" class="link" data-guide="privacy">What that means</button></p>
+  </section>
+
+  <section data-screen="own-1">
+    <button type="button" class="link back" data-go="guests">Back</button>
+    <p class="hint">Step 1 of 4</p>
+    <h1>Add your domain to Cloudflare</h1>
+    <p>A domain is a name like <b>example.com</b>. If you have none, you can buy one from Cloudflare for about £10 a year.</p>
+    <ol>
+      <li>Open Cloudflare and sign in, or make a free account.</li>
+      <li>Add your domain and follow its steps. A domain you buy there is added already.</li>
+    </ol>
+    <button type="button" data-guide="cloudflare">Open Cloudflare</button>
+    <button type="button" class="primary big" data-go="own-2">My domain is on Cloudflare</button>
+  </section>
+
+  <section data-screen="own-2">
+    <button type="button" class="link back" data-go="own-1">Back</button>
+    <p class="hint">Step 2 of 4</p>
+    <h1>Make a tunnel</h1>
+    <p>A tunnel is a private line from Cloudflare to this Mac.</p>
+    <ol>
+      <li>Open the Tunnels page and select <b>Create Tunnel</b>.</li>
+      <li>Name it <b>recording-studio</b> and select <b>Create Tunnel</b> again.</li>
+      <li>Cloudflare shows a command. Copy it and paste it here. Do not run it. The app does that part.</li>
+    </ol>
+    <button type="button" data-guide="tunnels">Open the Tunnels page</button>
+    <form id="own-2">
+      <label>The command from Cloudflare<input name="tunnelToken" type="password" autocomplete="off"></label>
+      <p class="hint" id="token-says" role="status"></p>
+      <button class="primary big">Next</button>
+    </form>
+  </section>
+
+  <section data-screen="own-3">
+    <button type="button" class="link back" data-go="own-2">Back</button>
+    <p class="hint">Step 3 of 4</p>
+    <h1>Choose your address</h1>
+    <ol>
+      <li>On the Tunnels page, open <b>recording-studio</b>.</li>
+      <li>Under <b>Routes</b>, select <b>Add route</b>, then <b>Published application</b>.</li>
+      <li>Type a name such as <b>studio</b>, and pick your domain.</li>
+      <li>For <b>Service URL</b>, paste <code>http://localhost:3000</code> <button type="button" class="link" id="copy-url">Copy it</button></li>
+      <li>Select <b>Add route</b>.</li>
+    </ol>
+    <button type="button" data-guide="tunnels">Open the Tunnels page</button>
+    <form id="own-3">
+      <label>Your new address<input name="address" placeholder="studio.example.com" autocomplete="off" spellcheck="false"></label>
+      <button class="primary big">Check that it works</button>
+    </form>
+  </section>
+
+  <section data-screen="own-4">
+    <button type="button" class="link back" data-go="own-3">Back</button>
+    <p class="hint">Step 4 of 4</p>
+    <h1 id="check-title"></h1>
+    <p id="check-text" role="status"></p>
+    <button type="button" class="primary big" id="again">Check again</button>
+    <button type="button" class="primary big" id="finished" data-go="home">Done</button>
+  </section>
+
+  <section data-screen="relay">
+    <button type="button" class="link back" data-go="home">Back</button>
+    <h1>If a guest cannot see or hear you</h1>
+    <p>Some office and mobile networks block direct calls. Your recordings are not affected. Ask the guest to try a phone hotspot first.</p>
+    <p>If it keeps happening, Cloudflare can pass the call on, still locked from end to end. The guide shows how to get these two.</p>
+    <button type="button" data-guide="relay">Open the guide</button>
+    <form id="relay">
       <label>Relay key ID<input name="relayKeyId" autocomplete="off" spellcheck="false"></label>
       <label>Relay token<input name="relayToken" type="password" autocomplete="off"></label>
-    </details>
-  </fieldset>
-  <fieldset>
-    <legend>Do you want a transcript of each recording?</legend>
-    <p class="hint">You need one to edit with an AI assistant.</p>
-    <label class="choice"><input type="radio" name="speech" value="none"> <span><b>No</b></span></label>
-    <label class="choice"><input type="radio" name="speech" value="here"> <span><b>Yes, made on this Mac</b><small>Private and free. Needs a download of about 570 MB, once.</small></span></label>
-    <div class="more" data-for="speech=here">
-      <p id="model"></p><button type="button" id="fetch">Download the speech model</button>
-    </div>
-    <label class="choice"><input type="radio" name="speech" value="server"> <span><b>Yes, made by another computer</b><small>For a faster machine or a service that accepts OpenAI’s transcription format. Your voices are sent to it.</small></span></label>
-    <div class="more" data-for="speech=server">
-      <label>Address<input name="speechServer" placeholder="http://192.0.2.10:8080" autocomplete="off" spellcheck="false"></label>
-      <label>Model name <small>Leave empty if the server has only one.</small><input name="speechModel" autocomplete="off" spellcheck="false"></label>
-      <label>Key <small>If it needs one.</small><input name="speechKey" type="password" autocomplete="off"></label>
-    </div>
-    <label class="more" data-for="speech=here,server">Language spoken<select name="language">
-      <option value="en">English</option><option value="cy">Welsh</option><option value="fr">French</option><option value="de">German</option><option value="es">Spanish</option><option value="it">Italian</option><option value="nl">Dutch</option><option value="pl">Polish</option><option value="pt">Portuguese</option><option value="auto">Detect it</option>
-    </select></label>
-  </fieldset>
-  <fieldset>
-    <legend>Do you want to use the studio from an AI assistant?</legend>
-    <label class="choice"><input type="checkbox" name="aiTools"> <span><b>Let AI tools connect</b><small>Set up sessions, record and edit by chatting with Claude, ChatGPT or another assistant. You approve each one in the studio. Without this, the studio works fully on its own.</small></span></label>
-  </fieldset>
-</form>
+      <button class="primary big">Save</button>
+    </form>
+  </section>
+
+  <section data-screen="speech">
+    <button type="button" class="link back" data-go="home">Back</button>
+    <h1>Transcripts</h1>
+    <p>Get the words of every recording, with who said what. You need this to edit with an AI assistant.</p>
+    <form id="speech">
+      <label class="choice"><input type="radio" name="speech" value="none"> <span><b>No transcripts</b></span></label>
+      <label class="choice"><input type="radio" name="speech" value="here"> <span><b>Make them on this Mac</b><small>Private and free. Downloads about 570 MB, once.</small></span></label>
+      <label class="choice"><input type="radio" name="speech" value="server"> <span><b>Send them to another computer</b><small>For a faster machine of yours, or a paid service. It receives your voices.</small></span></label>
+      <div class="more" data-for="server">
+        <label>Address<input name="speechServer" placeholder="http://192.0.2.10:8080" autocomplete="off" spellcheck="false"></label>
+        <label>Model name <small>Leave empty if it has only one.</small><input name="speechModel" autocomplete="off" spellcheck="false"></label>
+        <label>Key <small>If it needs one.</small><input name="speechKey" type="password" autocomplete="off"></label>
+      </div>
+      <label data-for="here,server">Language spoken<select name="language">
+        <option value="en">English</option><option value="cy">Welsh</option><option value="fr">French</option><option value="de">German</option><option value="es">Spanish</option><option value="it">Italian</option><option value="nl">Dutch</option><option value="pl">Polish</option><option value="pt">Portuguese</option><option value="auto">Detect it</option>
+      </select></label>
+      <button class="primary big">Save</button>
+    </form>
+  </section>
+
+  <section data-screen="ai">
+    <button type="button" class="link back" data-go="home">Back</button>
+    <h1>AI assistant</h1>
+    <p>Set up sessions, record and edit by chatting with Claude, ChatGPT or another assistant. It cannot delete anything, and you approve each one first.</p>
+    <p id="ai-needs" class="note"></p>
+    <button type="button" class="primary big" id="ai-on">Let AI tools connect</button>
+    <button type="button" class="primary big" id="ai-connect">Connect one in Chrome</button>
+    <button type="button" id="ai-off">Turn this off</button>
+  </section>
+
+  <section data-screen="folder">
+    <button type="button" class="link back" id="folder-back">Back</button>
+    <h1>Recordings folder</h1>
+    <p>Use any folder on this Mac, an external disk or a network drive. Allow about 13 GB an hour for each person in 4K, or 6 GB in 1080p.</p>
+    <output id="recordings"></output>
+    <button type="button" class="primary big" id="choose">Choose a folder</button>
+    <p class="hint">Recordings you have already made stay where they are, and the studio can no longer find them. Move them to the new folder yourself first.</p>
+  </section>
+</main>
 <script type="module" src="window.js"></script>
 </body>
 </html>

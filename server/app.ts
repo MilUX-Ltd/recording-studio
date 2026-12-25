@@ -492,5 +492,9 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     app.addHook('onClose', async () => clearInterval(returned));
   }
   const isBusy = () => studio.isBusy() || Boolean(db.get("SELECT 1 FROM takes WHERE pack_status = 'building' OR render_status = 'working'"));
-  return { app, db, packs, edits, isBusy, setupToken: needsSetup() ? setupToken : null };
+  /** What the Mac app needs to know, to guide a first run and to ask before it stops the studio. */
+  const progress = () => ({
+    busy: isBusy(), occupied: studio.isOccupied(), account: !needsSetup(), recorded: Boolean(db.get("SELECT 1 FROM takes WHERE pack_status = 'ready'")),
+  });
+  return { app, db, packs, edits, isBusy, progress, setupToken: needsSetup() ? setupToken : null };
 }

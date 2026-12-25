@@ -1,74 +1,154 @@
 const $ = (id) => document.getElementById(id);
-const form = $('form');
+const all = (what) => document.querySelectorAll(what);
+const ask = (what, detail) => window.studio.ask(what, detail);
 const SECRETS = ['tunnelToken', 'relayToken', 'speechKey'];
+const field = (name) => document.querySelector(`[name="${name}"]`);
+const chosen = () => document.querySelector('[name="speech"]:checked')?.value;
 let state;
-const read = (k) => form.elements[k].type === 'checkbox' ? form.elements[k].checked : form.elements[k].value;
-const write = (k, v) => { if (form.elements[k].type === 'checkbox') form.elements[k].checked = v; else form.elements[k].value = v; };
+let screen = '';
 
-/** Shows only the questions that follow from the answers so far. */
-function follow() {
-  for (const el of document.querySelectorAll('[data-for]')) {
-    const [name, values] = el.dataset.for.split('=');
-    el.hidden = !values.split(',').includes(form.elements[name].value);
-  }
+/** One screen at a time. Moving puts the keyboard and a screen reader at its heading. */
+function go(to) {
+  screen = to;
+  if (to === 'speech') for (const r of all('[name="speech"]')) r.checked = r.value === state.settings.speech;
+  for (const name of ['address', 'relayKeyId', 'speechServer', 'speechModel', 'language']) field(name).value = state.settings[name];
+  draw();
+  const title = document.querySelector(`[data-screen="${to}"] h1`);
+  title.tabIndex = -1;
+  title.focus();
+  scrollTo(0, 0);
 }
 
-function draw(next, fill) {
-  state = next;
-  const { settings, phase, address, problem } = state;
-  const [title, detail] = {
-    off: ['The studio is off', 'Check these settings, then start it.'],
-    starting: ['Starting the studio', 'This can take up to half a minute.'],
-    on: ['The studio is on', settings.reach === 'here' ? 'Only this Mac can use it.' : `Guests join at ${address}`],
-  }[phase];
-  $('status').textContent = title;
-  $('detail').textContent = detail;
-  $('open').hidden = phase !== 'on';
-  $('start').hidden = phase === 'on';
-  $('start').disabled = phase === 'starting';
-  $('stop').hidden = phase === 'off';
+const guestsSay = () => {
+  const { settings, phase, address, reach } = state;
+  if (settings.reach === 'here') return 'Off. Only this Mac can use the studio.';
+  if (phase !== 'on') return settings.reach === 'own' ? `They join at ${settings.address}, once the studio is on.` : 'They get a new address when you start the studio.';
+  if (reach === 'checking') return `Checking ${address}`;
+  return reach === 'ok' ? `They can join at ${address}` : reach;
+};
+
+function draw() {
+  const { settings, phase, problem, steps, has, chrome } = state;
+  for (const s of all('[data-screen]')) s.hidden = s.dataset.screen !== screen;
   $('problem').hidden = !problem;
   $('problem').textContent = problem;
-  $('locked').hidden = phase === 'off';
-  for (const f of form.querySelectorAll('fieldset')) f.disabled = phase !== 'off';
-  if (fill) {
-    for (const [k, v] of Object.entries(settings)) if (form.elements[k]) write(k, v);
-    $('recordings').textContent = settings.recordings;
+  const busy = phase === 'starting';
+
+  $('needs-chrome').hidden = chrome;
+  $('begin').disabled = !chrome;
+
+  const on = phase === 'on';
+  const [title, text, button] = steps.recorded ? ['Your studio works', 'Watch your test in Chrome whenever you like. Next, you can invite a guest, or add transcripts.', '']
+    : !on ? [busy ? 'Starting the studio' : 'The studio is off', busy ? 'This can take up to half a minute. Chrome opens by itself.' : 'Start it to carry on.', busy ? '' : 'Start the studio']
+    : steps.account ? ['Now record yourself', 'In Chrome, select “Make a test recording”. Talk for a minute, stop, then leave the studio.', 'Go back to Chrome']
+    : ['Carry on in Chrome', 'Make your account in the tab that has opened. It is a name and password kept on this Mac.', 'Open the tab again'];
+  $('first-title').textContent = title;
+  $('first-text').textContent = text;
+  $('first-open').hidden = !button;
+  $('first-open').textContent = button;
+  $('first-done').hidden = !steps.recorded;
+  $('skip-line').hidden = steps.recorded;
+  const done = { 'step-on': on || steps.recorded, 'step-account': steps.account, 'step-recorded': steps.recorded };
+  let current = true;
+  for (const [id, yes] of Object.entries(done)) {
+    $(id).className = yes ? 'done' : current ? 'current' : '';
+    if (!yes) current = false;
   }
-  for (const k of SECRETS) form.elements[k].placeholder = state.has[k] ? 'Saved. Paste a new one to replace it' : '';
-  $('model').textContent = state.modelReady ? 'The speech model is ready.' : state.fetching === null ? 'The speech model is not on this Mac yet.' : `Downloading, ${state.fetching}%`;
-  $('fetch').hidden = state.modelReady || state.fetching !== null;
-  follow();
+
+  $('status').textContent = { off: 'The studio is off', starting: 'Starting the studio', on: 'The studio is on' }[phase];
+  $('detail').textContent = busy ? 'This can take up to half a minute.' : !on ? 'Start it when you want to record or watch something back.'
+    : settings.reach === 'here' ? 'Your recordings are kept on this Mac.' : 'Keep this Mac awake and online until every upload has finished.';
+  $('status').className = phase;
+  $('start').hidden = on;
+  $('start').disabled = busy;
+  $('open').hidden = !on;
+  $('stop').hidden = phase === 'off';
+
+  const says = {
+    guests: guestsSay(),
+    speech: { none: 'Off', server: `Made by ${settings.speechServer.replace(/^https?:\/\//, '')}`, here: state.modelReady ? 'Made on this Mac' : state.fetching === null ? 'The download did not finish. Select Change, then Save, to try again.' : `Getting ready, ${state.fetching}%` }[settings.speech],
+    ai: settings.aiTools ? 'On' : 'Off', folder: state.folderName,
+  };
+  for (const el of all('[data-show]')) el.textContent = says[el.dataset.show];
+  document.querySelector('.rows [data-go="guests"]').textContent = settings.reach === 'here' ? 'Invite guests' : 'Change';
+  document.querySelector('.rows [data-go="speech"]').textContent = settings.speech === 'none' ? 'Set up' : 'Change';
+  document.querySelector('.rows [data-go="ai"]').textContent = settings.aiTools ? 'Change' : 'Set up';
+
+  $('just-me').hidden = $('relay-link').hidden = settings.reach === 'here';
+  $('temporary').textContent = settings.reach === 'temporary' ? 'Get a new address' : 'Get a temporary address';
+  for (const b of all('#temporary, #again, form .primary, #ai-on, #ai-off, #just-me')) b.disabled = busy;
+
+  const token = field('tunnelToken').value;
+  $('token-says').textContent = token ? (/eyJ[\w+/=-]{40,}/.test(token) ? 'That looks right.' : 'That does not look like Cloudflare’s command. It ends with a long run of letters and numbers.')
+    : has.tunnelToken ? 'Saved already. Leave this empty to keep it.' : '';
+
+  const ok = state.reach === 'ok';
+  const checking = busy || (on && state.reach === 'checking');
+  $('check-title').textContent = checking ? 'Checking your address' : ok ? 'Your address works' : 'Not working yet';
+  $('check-text').textContent = checking ? 'This can take a minute with a new address.' : ok ? `Guests can join at ${state.address}. Name a session in Chrome, and send its link.`
+    : on ? state.reach : 'The studio is off, so there is nothing to check.';
+  $('again').hidden = checking || ok;
+  $('finished').hidden = !ok;
+
+  for (const el of all('#speech [data-for]')) el.hidden = !el.dataset.for.split(',').includes(chosen());
+  for (const k of SECRETS) field(k).placeholder = has[k] ? 'Saved' : '';
+
+  $('ai-needs').textContent = [
+    settings.reach === 'here' && 'The Claude and ChatGPT apps can only reach a studio with a web address, so invite guests first. Tools that run on this Mac work without one.',
+    settings.speech === 'none' && 'To edit by chatting, set up transcripts too.',
+  ].filter(Boolean).join(' ');
+  $('ai-needs').hidden = !$('ai-needs').textContent;
+  $('ai-on').hidden = settings.aiTools;
+  $('ai-off').hidden = !settings.aiTools;
+  $('ai-connect').hidden = !settings.aiTools || !on;
+  $('recordings').textContent = settings.recordings;
 }
 
-async function save() {
-  const keys = Object.keys(state.settings).filter((k) => form.elements[k]);
-  const sent = Object.fromEntries([...keys, ...SECRETS].map((k) => [k, read(k)]));
-  const pick = (names) => Object.fromEntries(names.map((k) => [k, sent[k]]));
-  await window.studio.ask('save', { settings: { ...pick(keys), recordings: $('recordings').textContent }, secrets: pick(SECRETS) });
-  const now = await window.studio.ask('state');
-  // The person may have typed on while this was being saved. Leave anything they have changed since.
-  for (const k of keys) if (read(k) === sent[k]) write(k, now.settings[k]);
-  for (const k of SECRETS) if (form.elements[k].value === sent[k]) form.elements[k].value = '';
-  draw(now, false);
+/** Saves some settings. The studio restarts by itself if it is on, or if asked to start. */
+async function change(settings, { secrets = {}, start = false } = {}) {
+  const done = await ask('change', { settings, secrets, start });
+  if (done) for (const k of Object.keys(secrets)) field(k).value = '';
+  return done;
 }
 
-form.addEventListener('input', follow);
-form.addEventListener('change', () => void save());
-form.addEventListener('submit', (e) => e.preventDefault());
+for (const b of all('[data-go]')) b.addEventListener('click', () => go(b.dataset.go));
+for (const b of all('[data-guide]')) b.addEventListener('click', () => ask('guide', b.dataset.guide));
+document.addEventListener('input', () => draw());
+for (const f of all('form')) f.addEventListener('submit', (e) => e.preventDefault());
+
+$('begin').onclick = () => { go('first'); void ask('begin'); };
+$('first-open').onclick = () => ask(state.phase === 'on' ? 'open' : 'begin');
+for (const id of ['skip', 'first-done']) $(id).onclick = async () => { await ask('begun'); go('home'); };
+$('start').onclick = () => ask('start');
+$('stop').onclick = () => ask('stop');
+$('open').onclick = () => ask('open');
+
+$('temporary').onclick = async () => { if (await change({ reach: 'temporary' }, { start: true })) go('home'); };
+$('just-me').onclick = async () => { if (await change({ reach: 'here' })) go('home'); };
+$('own-2').onsubmit = async () => {
+  const typed = field('tunnelToken').value;
+  if (!typed && !state.has.tunnelToken) return field('tunnelToken').focus();
+  if (typed && !/eyJ[\w+/=-]{40,}/.test(typed)) return field('tunnelToken').focus();
+  if (await ask('keep-token', typed)) { field('tunnelToken').value = ''; go('own-3'); }
+};
+$('copy-url').onclick = async () => { await ask('copy', 'service'); $('copy-url').textContent = 'Copied'; };
+$('own-3').onsubmit = async () => { if (await change({ reach: 'own', address: field('address').value }, { start: true })) go('own-4'); };
+$('again').onclick = () => ask(state.phase === 'on' ? 'check' : 'start');
+$('relay').onsubmit = async () => { if (await change({ relayKeyId: field('relayKeyId').value }, { secrets: { relayToken: field('relayToken').value } })) go('home'); };
+$('speech').onsubmit = async () => {
+  const speech = chosen();
+  const settings = { speech, language: field('language').value, ...(speech === 'server' && { speechServer: field('speechServer').value, speechModel: field('speechModel').value }) };
+  if (await change(settings, { secrets: { speechKey: field('speechKey').value } })) go('home');
+};
+$('ai-on').onclick = () => change({ aiTools: true });
+$('ai-off').onclick = () => change({ aiTools: false });
+$('ai-connect').onclick = () => ask('open', 'connect');
 $('choose').onclick = async () => {
-  const folder = await window.studio.ask('choose-folder');
-  if (!folder) return;
-  $('recordings').textContent = folder;
-  await save();
+  const folder = await ask('choose-folder');
+  if (folder) await change({ recordings: folder });
 };
-$('start').onclick = async () => {
-  await save();
-  await window.studio.ask('start');
-};
-$('stop').onclick = () => window.studio.ask('stop');
-$('open').onclick = () => window.studio.ask('open');
-$('fetch').onclick = () => window.studio.ask('fetch-model');
-$('tunnel-guide').onclick = () => window.studio.ask('guide', 'tunnel');
-window.studio.onState((s) => draw(s, false));
-draw(await window.studio.ask('state'), true);
+$('folder-back').onclick = () => go(state.settings.begun ? 'home' : 'welcome');
+
+window.studio.onState((s) => { state = s; draw(); });
+state = await ask('state');
+go(state.settings.begun ? 'home' : 'welcome');

@@ -24,7 +24,7 @@ Everyone still joins in Chrome, you included.
 
 It is off until you choose it.
 
-- **Mac app:** stop the studio, turn on **Let AI tools connect**, and start it.
+- **Mac app:** select **Set up** beside AI assistant, then **Let AI tools connect**.
 - **Server:** set `AI_TOOLS=true` in `.env` and start the studio again.
 
 **AI tools** then appears at the top of the studio, with the address to copy. It ends in `/mcp`.

@@ -14,15 +14,15 @@ const shots = process.env.SHOTS;
 let app: ElectronApplication;
 let win: Page;
 
-/** A picture for the guides, without this computer's own folder in it. The app reads that text back, so it is put back after. */
+/** A picture for the guides, without this computer's own folder in it. */
 async function photo(name: string) {
   if (!shots) return;
-  const folder = win.locator('#recordings');
-  const real = await folder.evaluate((e) => { const was = e.textContent; e.textContent = '/Users/holly/Movies/Recording Studio'; return was; });
-  // The header stays put as the window scrolls, which would leave it halfway down a full-length picture.
-  await win.evaluate(() => scrollTo(0, 0));
+  await win.evaluate(() => {
+    for (const e of document.querySelectorAll('[data-show="folder"]')) e.textContent = 'Movies/Recording Studio';
+    document.querySelector('#recordings')!.textContent = '/Users/holly/Movies/Recording Studio';
+    scrollTo(0, 0);
+  });
   await win.screenshot({ path: join(shots, name), fullPage: true });
-  await folder.evaluate((e, was) => { e.textContent = was; }, real);
 }
 let home: string;
 
@@ -51,26 +51,51 @@ test.afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-test('the app starts a studio that works, using only what is inside the app, and stops it again', async () => {
-  await launch();
-  await expect(win.getByRole('heading', { name: 'The studio is off' })).toBeVisible();
-  await photo('app-off.png');
-  await win.getByRole('button', { name: 'Start the studio' }).click();
-  await expect(win.getByRole('heading', { name: 'The studio is on' })).toBeVisible();
-  await expect(win.getByRole('button', { name: 'Choose a folder' })).toBeDisabled();
-  await photo('app-on.png');
+const heading = (name: string | RegExp) => win.getByRole('heading', { level: 1, name });
+const settings = () => JSON.parse(readFileSync(join(home, 'app/settings.json'), 'utf8'));
+/** Starts past the first run, as someone who has used the app before. */
+const already = (more = {}) => writeFileSync(join(home, 'app/settings.json'), JSON.stringify({ recordings: join(home, 'Videos/Recording Studio'), begun: true, ...more }));
+/** Catches what would open in a browser, and answers for the internet outside. */
+const catchLinks = () => app.evaluate(({ shell }) => {
+  shell.openExternal = async (url) => void ((globalThis as { opened?: string }).opened = url);
+});
+const opened = async () => (mac ? existsSync(join(home, 'opened')) && readFileSync(join(home, 'opened'), 'utf8').trim() : app.evaluate(() => (globalThis as { opened?: string }).opened));
+const outside = (status: number) => app.evaluate((_e, answer) => {
+  const g = globalThis as unknown as { fetch: (url: string, o?: object) => Promise<Response>; real?: typeof fetch };
+  g.real ??= fetch;
+  const names = process.getBuiltinModule('node:dns/promises').Resolver.prototype as unknown as { resolve4(name: string): Promise<string[]> };
+  names.resolve4 = async () => (answer ? ['192.0.2.1'] : Promise.reject(Object.assign(new Error('no such name'), { code: 'ENOTFOUND' })));
+  g.fetch = async (url, o) => (String(url).startsWith('https://') ? new Response(answer === 200 ? '{"ok":true}' : 'no', { status: answer }) : g.real!(url, o));
+}, status);
 
-  // What the "Open the studio" button opens, caught before it reaches a real browser.
-  await app.evaluate(({ shell }) => {
-    shell.openExternal = async (url) => void ((globalThis as { opened?: string }).opened = url);
-  });
-  await win.getByRole('button', { name: 'Open the studio in Chrome' }).click();
-  const opened = async () => (mac ? existsSync(join(home, 'opened')) && readFileSync(join(home, 'opened'), 'utf8').trim() : app.evaluate(() => (globalThis as { opened?: string }).opened));
+/** Stands in for Cloudflare's program, which needs the internet. */
+async function withTunnel(run: () => Promise<void>) {
+  const real = join(bin, 'cloudflared');
+  const kept = existsSync(real);
+  if (kept) renameSync(real, `${real}.kept`);
+  writeFileSync(real, `#!/bin/sh\necho started >> "${home}/tunnels"\necho "INF |  https://quiet-river-example.trycloudflare.com  |" >&2\nexec /bin/sleep 60\n`);
+  chmodSync(real, 0o755);
+  try {
+    await run();
+  } finally {
+    rmSync(real);
+    if (kept) renameSync(`${real}.kept`, real);
+  }
+}
+
+test('a first run leads to a recording that works, using only what is inside the app', async () => {
+  await launch();
+  await catchLinks();
+  await expect(heading('Record your first conversation')).toBeVisible();
+  await photo('1-welcome.png');
+  await win.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(heading('Carry on in Chrome')).toBeVisible();
   await expect.poll(opened).toMatch(/#setup=/);
+  await photo('2-account.png');
   const url = String(await opened());
 
   const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
-  const context = await browser.newContext({ permissions: ['camera', 'microphone'] });
+  const context = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1180, height: 760 } });
   await context.addInitScript(() => localStorage.setItem('studio-devices', JSON.stringify({ quality: '720' })));
   const page = await context.newPage();
   await page.goto(url);
@@ -79,77 +104,136 @@ test('the app starts a studio that works, using only what is inside the app, and
   await page.getByLabel('Email').fill('holly@example.com');
   await page.getByLabel('Password').fill('a long test password');
   await page.getByRole('button', { name: 'Create your account' }).click();
-  await page.getByLabel('Name your next session').fill('From the app');
-  await page.getByRole('button', { name: 'Create session' }).click();
-  await page.getByRole('link', { name: 'Go to the studio' }).click();
+  await expect(heading('Now record yourself')).toBeVisible();
+  await photo('3-record.png');
+  await expect(page.getByRole('button', { name: 'Make a test recording' })).toBeVisible();
+  if (shots) await page.screenshot({ path: join(shots, '3b-chrome.png') });
+  await page.getByRole('button', { name: 'Make a test recording' }).click();
   await expect(page.getByText('Your microphone is working.')).toBeVisible();
   await page.getByRole('button', { name: 'Enter the studio' }).click();
   await page.getByRole('button', { name: 'Start recording' }).click();
   await expect(page.locator('.rec')).toBeVisible();
   await page.waitForTimeout(4000);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.getByRole('button', { name: 'See your recordings' }).click();
+  await expect(page.getByRole('link', { name: /Download everything/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('This link only works on this computer.')).toBeVisible();
+  expect(existsSync(join(home, 'Videos/Recording Studio/sessions'))).toBe(true);
 
-  // Stopping now would end the call, so it asks first.
+  await expect(heading('Your studio works')).toBeVisible();
+  await photo('4-works.png');
+  await win.getByRole('button', { name: 'Carry on' }).click();
+  await expect(heading('The studio is on')).toBeVisible();
+  await photo('5-home.png');
+
+  // Stopping while someone is in the studio would end the call, so it asks first.
+  await page.getByRole('link', { name: 'Go to the studio' }).click();
+  await page.getByRole('button', { name: 'Enter the studio' }).click();
+  await expect(page.getByRole('button', { name: 'Start recording' })).toBeVisible();
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as never;
   });
   await win.getByRole('button', { name: 'Stop', exact: true }).click();
   await win.waitForTimeout(1000);
-  await expect(win.getByRole('heading', { name: 'The studio is on' })).toBeVisible();
-
-  await page.getByRole('button', { name: 'Stop recording' }).click();
-  await page.getByRole('button', { name: 'Leave' }).click();
-  await page.getByRole('button', { name: 'See your recordings' }).click();
-  await expect(page.getByRole('link', { name: /Download everything/ })).toBeVisible({ timeout: 60_000 });
+  await expect(heading('The studio is on')).toBeVisible();
   await browser.close();
-  expect(existsSync(join(home, 'Videos/Recording Studio/sessions'))).toBe(true);
-
+  await win.waitForTimeout(1000);
   await win.getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect(win.getByRole('heading', { name: 'The studio is off' })).toBeVisible();
+  await expect(heading('The studio is off')).toBeVisible();
   await expect.poll(() => fetch('http://localhost:3000/healthz').then(() => 'up', () => 'down')).toBe('down');
-});
 
-test('settings are kept, secrets are never shown again, and mistakes are explained', async () => {
-  await launch();
-  await win.getByText('Guests, using my own web address').click();
-  await win.getByRole('button', { name: 'Start the studio' }).click();
-  await expect(win.getByRole('alert')).toContainText('Enter your web address');
-  await win.getByRole('textbox', { name: 'Web address' }).fill('https://studio.example.com/');
-  await win.getByLabel('Tunnel token').fill(`brew install cloudflared && sudo cloudflared service install eyJ${'a1B2'.repeat(20)}`);
-  await win.getByText('Yes, made by another computer').click();
-  await win.getByLabel('Address', { exact: true }).fill('http://192.0.2.10:8080');
-  await win.getByLabel('Address', { exact: true }).blur();
-  await photo('app-own-address.png');
+  // Next time it opens on the everyday screen.
   await app.close();
-  expect(readFileSync(join(home, 'app/settings.json'), 'utf8')).not.toContain('eyJ');
   await launch();
-  await expect(win.getByRole('textbox', { name: 'Web address' })).toHaveValue('studio.example.com');
-  await expect(win.getByLabel('Tunnel token')).toHaveValue('');
-  await expect(win.getByLabel('Tunnel token')).toHaveAttribute('placeholder', /Saved/);
-  await expect(win.getByLabel('Address', { exact: true })).toHaveValue('http://192.0.2.10:8080');
+  await expect(heading('The studio is off')).toBeVisible();
 });
 
-test('a temporary address reaches guests, and a missing disk is reported rather than replaced', async () => {
-  // Stands in for Cloudflare's program, which needs the internet.
-  const real = join(bin, 'cloudflared');
-  const kept = existsSync(real);
-  if (kept) renameSync(real, `${real}.kept`);
-  writeFileSync(real, '#!/bin/sh\necho "INF |  https://quiet-river-example.trycloudflare.com  |" >&2\nexec /bin/sleep 60\n');
-  chmodSync(real, 0o755);
-  try {
-    await launch();
-    await win.getByText('Guests, using a temporary address').click();
-    await win.getByRole('button', { name: 'Start the studio' }).click();
-    await expect(win.getByText('Guests join at https://quiet-river-example.trycloudflare.com')).toBeVisible();
-    await win.getByRole('button', { name: 'Stop', exact: true }).click();
-    await app.close();
-    const file = join(home, 'app/settings.json');
-    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), reach: 'here', recordings: join(home, 'nas') }));
-    await launch();
-    await win.getByRole('button', { name: 'Start the studio' }).click();
-    await expect(win.getByRole('alert')).toContainText('folder for your recordings is not there');
-    expect(existsSync(join(home, 'nas'))).toBe(false);
-  } finally {
-    rmSync(real);
-    if (kept) renameSync(`${real}.kept`, real);
-  }
+test('your own address is set up a step at a time, checked, and kept', () => withTunnel(async () => {
+  already();
+  await launch();
+  await catchLinks();
+  await outside(0);
+  await win.getByRole('button', { name: 'Guests: change' }).click();
+  await photo('6-guests.png');
+  await win.getByRole('button', { name: 'Set up my address' }).click();
+  await photo('7-domain.png');
+  await win.getByRole('button', { name: 'My domain is on Cloudflare' }).click();
+  const command = win.getByLabel('The command from Cloudflare');
+  await command.fill('sudo cloudflared service install');
+  await expect(win.getByText('That does not look like')).toBeVisible();
+  await win.getByRole('button', { name: 'Next' }).click();
+  await expect(heading('Make a tunnel')).toBeVisible();
+  await command.fill(`sudo cloudflared service install eyJ${'a1B2'.repeat(20)}`);
+  await expect(win.getByText('That looks right.')).toBeVisible();
+  await photo('8-tunnel.png');
+  await win.getByRole('button', { name: 'Next' }).click();
+  await win.getByLabel('Your new address').fill('nonsense');
+  await win.getByRole('button', { name: 'Check that it works' }).click();
+  await expect(win.getByRole('alert')).toContainText('Enter your web address');
+  await win.getByLabel('Your new address').fill('https://studio.example.com/');
+  await win.getByRole('button', { name: 'Copy it' }).click();
+  await expect(win.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('http://localhost:3000');
+  await win.getByRole('button', { name: 'Check that it works' }).click();
+  await expect(heading('Checking your address')).toBeVisible();
+  await expect(win.locator('#check-text')).toContainText('Nobody can find studio.example.com yet.', { timeout: 45_000 });
+  await photo('9-not-yet.png');
+  await outside(200);
+  await expect(heading('Your address works')).toBeVisible();
+  await photo('10-address-works.png');
+  await win.getByRole('button', { name: 'Done' }).click();
+  await expect(win.getByText('They can join at https://studio.example.com')).toBeVisible();
+  await photo('11-home-guests.png');
+
+  // Another change restarts the studio behind the same tunnel, so guests keep their links.
+  await win.getByRole('button', { name: 'AI assistant: change' }).click();
+  await win.getByRole('button', { name: 'Let AI tools connect' }).click();
+  await expect(win.getByRole('button', { name: 'Connect one in Chrome' })).toBeVisible();
+  await expect(win.getByRole('alert')).toBeHidden();
+  expect(readFileSync(join(home, 'tunnels'), 'utf8').trim()).toBe('started');
+  await photo('12-ai.png');
+
+  expect(readFileSync(join(home, 'app/settings.json'), 'utf8')).not.toContain('eyJ');
+  await app.close();
+  await launch();
+  expect(settings()).toMatchObject({ reach: 'own', address: 'studio.example.com', aiTools: true });
+  await win.getByRole('button', { name: 'Guests: change' }).click();
+  await win.getByRole('button', { name: 'Set up my address' }).click();
+  await win.getByRole('button', { name: 'My domain is on Cloudflare' }).click();
+  await expect(win.getByLabel('The command from Cloudflare')).toHaveValue('');
+  await expect(win.getByText('Saved already.')).toBeVisible();
+}));
+
+test('a temporary address takes one step, and a missing disk is reported rather than replaced', () => withTunnel(async () => {
+  already();
+  await launch();
+  await outside(200);
+  await win.getByRole('button', { name: 'Guests: change' }).click();
+  await win.getByRole('button', { name: 'Get a temporary address' }).click();
+  await expect(win.getByText('They can join at https://quiet-river-example.trycloudflare.com')).toBeVisible();
+  await win.getByRole('button', { name: 'Stop', exact: true }).click();
+  await app.close();
+  already({ recordings: join(home, 'nas') });
+  await launch();
+  await win.getByRole('button', { name: 'Start the studio' }).click();
+  await expect(win.getByRole('alert')).toContainText('folder for your recordings is not there');
+  expect(existsSync(join(home, 'nas'))).toBe(false);
+}));
+
+test('transcripts explain what they need, and half-finished settings from before do not stop the studio', async () => {
+  already({ reach: 'own', address: '', speech: 'server', speechServer: 'nowhere' });
+  await launch();
+  await expect(win.getByText('Only this Mac can use the studio.')).toBeVisible();
+  await win.getByRole('button', { name: 'Transcripts: change' }).click();
+  await photo('13-transcripts.png');
+  await win.getByText('Send them to another computer').click();
+  await win.getByLabel('Address', { exact: true }).fill('nowhere');
+  await win.getByRole('button', { name: 'Save' }).click();
+  await expect(win.getByRole('alert')).toContainText('Enter the speech server’s address');
+  await win.getByLabel('Address', { exact: true }).fill('http://192.0.2.10:8080');
+  await win.getByRole('button', { name: 'Save' }).click();
+  await expect(win.getByText('Made by 192.0.2.10:8080')).toBeVisible();
+  await win.getByRole('button', { name: 'Start the studio' }).click();
+  await expect(heading('The studio is on')).toBeVisible();
 });

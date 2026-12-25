@@ -72,6 +72,11 @@ export class Studio {
     return [...this.rooms].some(([id, room]) => this.currentTake(id) || [...room.people.values()].some((c) => c.status.pendingBytes > 0));
   }
 
+  /** Somebody is in a studio now, recording or not. */
+  isOccupied() {
+    return [...this.rooms.values()].some((room) => room.people.size > 0);
+  }
+
   close() {
     this.closing = true;
     clearInterval(this.timer);
