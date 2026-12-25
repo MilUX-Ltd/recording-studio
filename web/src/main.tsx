@@ -1,9 +1,9 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import '@fontsource/bai-jamjuree/400.css';
-import '@fontsource/bai-jamjuree/600.css';
-import '@fontsource/manrope/700.css';
-import '@fontsource/roboto-mono/400.css';
+import '@fontsource/geist/400.css';
+import '@fontsource/geist/500.css';
+import '@fontsource/geist/600.css';
+import '@fontsource/geist-mono/400.css';
 import './style.css';
 import { type SessionView, type TakeView, api, clock, message, size } from './api.ts';
 import { GreenRoom, StudioRoom } from './studio.tsx';
@@ -351,7 +351,7 @@ function HostStudio({ id }: { id: string }) {
   return local ? <StudioRoom token={me.token} name={me.name} local={local} invite={session?.guestUrl} onLeave={() => go(`/sessions/${id}`)} /> : <GreenRoom title={session?.title ?? ''} onReady={setLocal} />;
 }
 
-function Join({ invite }: { invite: string }) {
+function Join({ invite, onEnter }: { invite: string; onEnter: () => void }) {
   const [info, setInfo] = useState<{ sessionId: string; title: string; hostName: string; consent: string } | null>(null);
   const [me, setMe] = useState<{ token: string; name: string } | null>(null);
   const [local, setLocal] = useState<Local | null>(null);
@@ -366,6 +366,8 @@ function Join({ invite }: { invite: string }) {
       setInfo(i);
     })().catch((e) => setError(message(e)));
   }, [invite]);
+
+  useEffect(() => { if (me) onEnter(); }, [me]);
 
   if (error) return <main class="narrow"><h1>Join a recording</h1><Problem>{error}</Problem></main>;
   if (!info) return null;
@@ -417,9 +419,12 @@ function App() {
   }, []);
 
   const [, page, id] = path.split('/');
+  const [entered, setEntered] = useState(false);
   const inStudio = page === 'join' || page === 'studio';
+  // The studio is dark, so that faces stand out. Every other page is light, the invitation included.
+  const dark = page === 'studio' || (page === 'join' && entered);
   let view;
-  if (page === 'join' && id) view = <Join invite={id} />;
+  if (page === 'join' && id) view = <Join invite={id} onEnter={() => setEntered(true)} />;
   else if (!status) view = <main class="narrow"><Problem>{error}</Problem></main>;
   else if (status.needsSetup) view = <Setup onDone={() => { go('/'); void refresh(); }} />;
   else if (!status.host) view = <Login onDone={refresh} />;
@@ -429,7 +434,7 @@ function App() {
   else view = <Sessions />;
 
   return (
-    <div class={inStudio ? 'dark' : ''}>
+    <div class={dark ? 'dark' : ''}>
       {!inStudio && (
         <nav>
           <Link to="/" class="brand">Recording Studio</Link>

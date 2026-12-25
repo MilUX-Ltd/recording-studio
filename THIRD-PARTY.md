@@ -13,6 +13,6 @@ The speech model, OpenAI's Whisper large-v3-turbo converted for whisper.cpp, is 
 
 The studio uses Fastify, ws, Zod, the MCP TypeScript SDK and Preact (MIT), with the parts they depend on. `package-lock.json` lists every one, and `node_modules` holds their licences.
 
-The fonts are Bai Jamjuree, Manrope and Roboto Mono, under the SIL Open Font License 1.1.
+The fonts are Geist and Geist Mono, under the SIL Open Font License 1.1.
 
 The Docker setup downloads Caddy (Apache 2.0), coturn (BSD 3-Clause), cloudflared (Apache 2.0) and Debian's ffmpeg (GPL). This project does not pass those on.

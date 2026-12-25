@@ -269,7 +269,7 @@ ipcMain.handle('save', async (_e, given: { settings: Settings; secrets: Partial<
 function show() {
   if (win) return win.show();
   win = new BrowserWindow({
-    width: 760, height: 820, minWidth: 560, minHeight: 480, title: 'Recording Studio', backgroundColor: '#f7f6eb',
+    width: 760, height: 820, minWidth: 560, minHeight: 480, title: 'Recording Studio', backgroundColor: '#ffffff',
     webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
