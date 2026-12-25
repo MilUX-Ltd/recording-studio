@@ -193,7 +193,7 @@ test('your own address is set up a step at a time, checked, and kept', () => wit
   await photo('11-home-guests.png');
 
   // Another change restarts the studio behind the same tunnel, so guests keep their links.
-  await win.getByRole('button', { name: 'AI assistant: change' }).click();
+  await win.getByRole('button', { name: 'AI tools: change' }).click();
   await win.getByRole('button', { name: 'Let AI tools connect' }).click();
   await expect(win.getByRole('button', { name: 'Connect one in Chrome' })).toBeVisible();
   await expect(win.getByRole('alert')).toBeHidden();

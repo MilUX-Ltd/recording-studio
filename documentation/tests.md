@@ -9,6 +9,8 @@
 | Setup needs the code and works once; only the right password signs in | `test/access.test.ts` |
 | Hosts cannot see each other's sessions; other sites cannot act for a host | `test/access.test.ts` |
 | A stranger cannot stop the studio, fill its memory or keep the host out, and a guest cannot spoil or bloat everyone's files | `test/abuse.test.ts` |
+| The owner gives, resets and removes accounts, and nobody else can; hosts cannot reach each other's recordings; an older studio keeps everything when it is updated | `test/hosts.test.ts`, `e2e/studio.e2e.ts` |
+| A recording is marked as downloaded only when all of it was sent, and deleting it leaves the others | `test/hosts.test.ts`, `e2e/studio.e2e.ts` |
 | Consent is required and its time is stored; replaced links stop working | `test/access.test.ts` |
 | Guests cannot touch each other's tracks; damaged chunks are refused | `test/access.test.ts` |
 | People who start at different times line up within 2 ms, and video within 10 ms | `test/pack.test.ts` |
@@ -26,6 +28,7 @@
 | The server stops and returns during a recording | `e2e/restart.e2e.ts` |
 | Half-finished Mac app settings cannot stop the studio, and each way an address can fail has its own advice | `test/mac-app.test.ts` |
 | The Mac app leads a new person to a working recording, takes them through their own address, keeps guests' links when other settings change, and hides secrets | `mac/test/app.e2e.ts`, on the packaged app each time GitHub builds it |
+| The version is the same everywhere it is written | `test/version.test.ts` |
 | Only a later version counts as an update | `test/mac-updates.test.ts` |
 | Updates are offered only while the studio is off, and a copy that cannot update itself says where to get the new one | `mac/test/app.e2e.ts` |
 | The release script signs an app, and an installed copy downloads a newer one, replaces itself and opens again | `mac/test/update.e2e.ts`, on GitHub's Mac with a made-up certificate. Apple's approval is checked only in a real release |

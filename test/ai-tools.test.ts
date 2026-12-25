@@ -45,15 +45,29 @@ async function assistant(access: string, versionNegotiation?: object) {
   return { client, call };
 }
 
-test('nothing is offered unless the installer turned it on', async () => {
+test('nothing is offered until the owner turns it on', async () => {
   const off = await studio();
   try {
     await off.setup();
-    assert.equal((await off.call('GET', '/api/status')).json().aiTools, false);
+    const setting = async () => (await off.call('GET', '/api/settings')).json().aiTools;
+    assert.deepEqual(await setting(), { on: false, decided: false });
     for (const url of ['/mcp', '/oauth/token', '/oauth/register']) assert.equal((await off.call('POST', url, {})).status, 404);
     for (const url of ['/.well-known/oauth-authorization-server', '/api/ai-tools']) assert.equal((await off.call('GET', url)).status, 404);
+    assert.equal((await off.call('PATCH', '/api/settings', { aiTools: true }, { origin: 'https://evil.example' })).status, 403);
+    assert.equal((await off.call('PATCH', '/api/settings', { aiTools: true })).status, 200);
+    assert.equal((await off.call('GET', '/api/ai-tools')).json().address, 'http://localhost:3000/mcp');
+    assert.equal((await off.call('POST', '/mcp', {})).status, 401);
+    await off.call('PATCH', '/api/settings', { aiTools: false });
+    assert.equal((await off.call('POST', '/mcp', {})).status, 404);
   } finally {
     await off.close();
+  }
+  const never = await studio({ AI_TOOLS: 'false' });
+  try {
+    await never.setup();
+    assert.equal((await never.call('PATCH', '/api/settings', { aiTools: true })).status, 409);
+  } finally {
+    await never.close();
   }
 });
 
@@ -240,7 +254,7 @@ test('a tool cannot slip a file name or an ffmpeg filter into an edit', async ()
 
 test('one host’s tool cannot reach another host’s sessions', async () => {
   const { client, call } = await assistant((await token((await connect('Nosy')).exchange)).access_token);
-  s.db.run("INSERT INTO hosts VALUES ('other', 'Other', 'o@example.com', 'x.y', 0)");
+  s.db.run("INSERT INTO hosts VALUES ('other', 'Other', 'o@example.com', 'x.y', 0, 0)");
   s.db.run("INSERT INTO sessions VALUES ('theirs', 'other', 'Private', 'tok', 0, NULL)");
   s.db.run("INSERT INTO takes (id, session_id, number, started_at, pack_status) VALUES ('theirtake', 'theirs', 1, 0, 'ready')");
   assert.ok((await call('get_session', { session_id: 'theirs' })).bad);

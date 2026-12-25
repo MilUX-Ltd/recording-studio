@@ -50,7 +50,7 @@ Before you quit, check the session page. Quitting stops the studio for everyone.
 
 ## Choose where recordings go
 
-They go to a **Recording Studio** folder inside your Movies folder. To use another disk or a network drive, select **Change** beside Recordings folder and choose one. It is easiest to do this before your first real recording.
+They go to a **Recording Studio** folder inside your Movies folder. To use another disk or a network drive, select **Change** beside Recordings and choose one. It is easiest to do this before your first real recording.
 
 Changing it does not move what you have already recorded. If you have recordings, quit the app and move the folder itself, not the files in it, because one of them is hidden. Then open the app and choose the folder at its new place.
 
@@ -62,7 +62,7 @@ Select **Set up** beside Transcripts. **Make them on this Mac** downloads a spee
 
 ## AI tools
 
-Select **Set up** beside AI assistant, then **Let AI tools connect**, to run the studio by chatting. [AI tools](AI-TOOLS.md) has the steps.
+Select **Set up** beside AI tools, then **Let AI tools connect**, to run the studio by chatting. [AI tools](AI-TOOLS.md) has the steps.
 
 ## When something is wrong
 

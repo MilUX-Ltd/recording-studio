@@ -33,7 +33,7 @@ export interface TrackView {
   width: number | null; height: number | null; fps: number | null; chunks: number; totalChunks: number | null; bytes: number;
 }
 export interface TakeView {
-  id: string; number: number; startedAt: number; stoppedAt: number | null; packStatus: 'waiting' | 'building' | 'ready' | 'failed';
+  id: string; number: number; startedAt: number; stoppedAt: number | null; downloadedAt: number | null; packStatus: 'waiting' | 'building' | 'ready' | 'failed';
   transcriptStatus: 'working' | 'ready' | 'failed' | null; transcriptError: string | null;
   renderStatus: 'working' | 'ready' | 'failed' | null; renderError: string | null; renderProgress: string | null;
   episodes: { name: string; draft: boolean; bytes: number; madeAt: number }[];

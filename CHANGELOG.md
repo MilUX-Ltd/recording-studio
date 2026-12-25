@@ -2,9 +2,27 @@
 
 Versions follow [Semantic Versioning](https://semver.org). What counts as the public interface is in [CONTEXT.md](CONTEXT.md).
 
-## 0.1.0
+## 0.2.0, 25 December 2026
 
-First version.
+The second test version. It was not published.
+
+Everything from 0.1.0 is kept when you update. The first account becomes the owner.
+
+Added:
+
+- Settings in the studio: recordings with their size, download and delete, free space, AI tools, and what the installer chose.
+- Accounts for other people. The owner invites them, resets a password or removes them. Each sees only their own recordings.
+- The owner turns AI tools on and off in Settings. `AI_TOOLS` still decides it if you set it.
+- Downloads include finished episodes.
+
+Fixed:
+
+- If the host goes ahead without the end of someone's recording, and that person comes back, the rest still uploads and the recording is made again in full. Before, their browser deleted the part that had not been sent.
+- The top bar fits on a phone.
+
+## 0.1.0, 25 December 2026
+
+First version. It was a test version and was not published.
 
 - Hosts sign in and create sessions. Guests join with a link and must agree to be recorded.
 - Green room to choose and check a camera and microphone.

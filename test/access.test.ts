@@ -33,7 +33,7 @@ test('host pages refuse strangers and requests from other sites', async () => {
 
 test('one host cannot see another host’s session', async () => {
   const { id } = await s.newSession();
-  s.db.run("INSERT INTO hosts VALUES ('other', 'Other', 'o@example.com', 'x.y', 0)");
+  s.db.run("INSERT INTO hosts VALUES ('other', 'Other', 'o@example.com', 'x.y', 0, 0)");
   s.db.run("UPDATE sessions SET host_id = 'other' WHERE id = ?", id);
   assert.equal((await s.call('GET', `/api/sessions/${id}`)).status, 404);
   assert.equal((await s.call('DELETE', `/api/sessions/${id}`)).status, 404);

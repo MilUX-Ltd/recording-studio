@@ -10,6 +10,7 @@ import {
 } from './auth.ts';
 import type { Config } from './config.ts';
 import { Edits } from './edits.ts';
+import { addHost, addHosts } from './hosts.ts';
 import { Ice } from './ice.ts';
 import { addMcp } from './mcp.ts';
 import { addOAuth } from './oauth.ts';
@@ -19,7 +20,7 @@ import { Storage, sha256 } from './storage.ts';
 import { Studio } from './studio.ts';
 import type { ClockMark } from './types.ts';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const LOGIN_DAYS = 30;
 const PACK_LINK_DAYS = 7;
 const MAX_CHUNK = 64 * 1024 * 1024;
@@ -110,6 +111,10 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     if (req.method !== 'GET' && !config.origins.includes(req.headers.origin ?? '')) fail(403, 'This request did not come from the studio.');
     return hostOf(req) ?? fail(401, 'Sign in first.');
   };
+  const requireOwner = (req: FastifyRequest): HostRow => {
+    const host = requireHost(req);
+    return host.owner ? host : fail(403, 'Only the owner of this studio can do that.');
+  };
   const ownSession = (req: FastifyRequest, id: string) =>
     db.get<SessionRow>('SELECT * FROM sessions WHERE id = ? AND host_id = ?', id, requireHost(req).id) ?? fail(404, 'That session does not exist.');
   const ownTake = (req: FastifyRequest, id: string) =>
@@ -142,7 +147,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   app.get('/healthz', async () => ({ ok: true }));
   app.get('/api/status', async (req) => {
     const host = hostOf(req);
-    return { version: VERSION, aiTools: config.aiTools, needsSetup: needsSetup(), host: host ? { name: host.name, email: host.email } : null };
+    return { version: VERSION, needsSetup: needsSetup(), host: host ? { name: host.name, email: host.email, owner: Boolean(host.owner) } : null };
   });
 
   app.post<{ Body: { token: string; name: string; email: string; password: string } }>('/api/setup',
@@ -152,10 +157,9 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
       if (!needsSetup()) fail(409, 'This studio is already set up. Sign in instead.');
       if (!safeEqual(req.body.token, setupToken)) fail(403, 'That setup code is not right. Use the latest one in the server’s log.');
       const hash = await hashPassword(req.body.password);
-      const id = newId();
-      db.tx(() => {
+      const id = db.tx(() => {
         if (!needsSetup()) fail(409, 'This studio is already set up. Sign in instead.');
-        db.run('INSERT INTO hosts VALUES (?, ?, ?, ?, ?)', id, req.body.name.trim() || 'Host', req.body.email.trim(), hash, Date.now());
+        return addHost(db, req.body.name, req.body.email, hash);
       });
       signIn(req, reply, id);
       return { ok: true };
@@ -212,7 +216,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
       id: s.id, title: s.title, createdAt: s.created_at, guestUrl: guestUrl(s), consent: consentTo(s, requireHost(req).name),
       agreed: db.all('SELECT name, consent_at AS at, consent AS wording FROM participants WHERE session_id = ? AND consent IS NOT NULL ORDER BY created_at', s.id),
       takes: await Promise.all(takes.map(async (t) => ({
-        id: t.id, number: t.number, startedAt: t.started_at, stoppedAt: t.stopped_at, packStatus: t.pack_status, packError: t.pack_error,
+        id: t.id, number: t.number, startedAt: t.started_at, stoppedAt: t.stopped_at, downloadedAt: t.downloaded_at, packStatus: t.pack_status, packError: t.pack_error,
         transcriptStatus: t.transcript_status, transcriptError: t.transcript_error,
         renderStatus: t.render_status, renderError: t.render_error, renderProgress: edits.progressOf(t.id), episodes: await edits.episodes(t),
         files: t.pack_status === 'ready' ? await packFiles(storage.packDir(s.id, t.id)) : [],
@@ -239,14 +243,29 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req) => {
-    const s = ownSession(req, req.params.id);
+    await deleteSession(ownSession(req, req.params.id).id);
+    return { ok: true };
+  });
+  async function deleteSession(id: string) {
     if (!(await storage.check())) fail(503, NOT_AT_HAND);
-    studio.kickSession(s.id);
+    studio.kickSession(id);
     // Files first. If they cannot be deleted, the session stays in the list, so that nobody believes they are gone.
-    await storage.remove(storage.sessionDir(s.id));
-    db.run('DELETE FROM sessions WHERE id = ?', s.id);
+    await storage.remove(storage.sessionDir(id));
+    db.run('DELETE FROM sessions WHERE id = ?', id);
     // A piece that was arriving meanwhile may have made the folder again.
-    await storage.remove(storage.sessionDir(s.id));
+    await storage.remove(storage.sessionDir(id));
+  }
+  /** Frees the space of one recording and keeps the rest of its session. */
+  app.delete<{ Params: { id: string } }>('/api/takes/:id', async (req) => {
+    const take = ownTake(req, req.params.id);
+    if (!take.stopped_at) fail(409, 'Stop the recording first.');
+    if (take.pack_status === 'building' || take.transcript_status === 'working' || take.render_status === 'working') fail(409, 'The studio is still working on this recording. Try again when it has finished.');
+    if (!(await storage.check())) fail(503, NOT_AT_HAND);
+    const dir = storage.takeDir(take.session_id, take.id);
+    await storage.remove(dir);
+    db.run('DELETE FROM takes WHERE id = ?', take.id);
+    await storage.remove(dir);
+    studio.changed(take.session_id);
     return { ok: true };
   });
   app.post<{ Params: { id: string } }>('/api/sessions/:id/guest-link', async (req) => {
@@ -363,7 +382,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
       if (req.headers['x-sha256'] !== digest) fail(422, 'The piece arrived damaged. Send it again.');
       const have = db.get<{ sha256: string }>('SELECT sha256 FROM chunks WHERE track_id = ? AND seq = ?', track.id, seq);
       if (have) return have.sha256 === digest ? { ok: true } : fail(409, 'A different piece is already stored there.');
-      if (track.status !== 'receiving') fail(409, 'This track is already complete.');
+      if (track.status !== 'receiving' && !track.cut_short) fail(409, 'This track is already complete.');
       if (usedBytes(track.id) + req.body.length > config.maxTrackBytes) fail(413, 'This track is larger than the server allows.');
       // Recording stops being possible well before the disk is full; uploads may use the last of the margin.
       // Not a final answer, so the browser keeps its copy and tries again.
@@ -394,7 +413,9 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   }, async (req) => {
     const who = requireParticipant(req);
     const track = ownTrack(who, req.params.id);
-    if (track.status !== 'receiving') return { complete: true, missing: [] };
+    // The browser deletes its copy when it hears "complete". That is not true of a track the host cut short.
+    const shorter = track.cut_short && req.body.totalChunks < (track.total_chunks ?? 0);
+    if (shorter || (track.status !== 'receiving' && !track.cut_short)) return { complete: true, missing: [] };
     const gaps = missing(track.id, req.body.totalChunks);
     if (gaps.length) return { complete: false, missing: gaps };
     finishTrack(track, req.body.totalChunks, req.body.marks);
@@ -402,9 +423,9 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     return { complete: true, missing: [] };
   });
 
-  function finishTrack(track: TrackRow, total: number, marks: ClockMark[] | null) {
-    db.run('UPDATE tracks SET status = ?, error = ?, total_chunks = ?, marks = COALESCE(?, marks) WHERE id = ?',
-      total ? 'uploaded' : 'failed', total ? null : 'Nothing was recorded.', total, marks ? JSON.stringify(marks) : null, track.id);
+  function finishTrack(track: TrackRow, total: number, marks: ClockMark[] | null, cutShort = false) {
+    db.run('UPDATE tracks SET status = ?, error = ?, total_chunks = ?, marks = COALESCE(?, marks), cut_short = ? WHERE id = ?',
+      total ? 'uploaded' : 'failed', total ? null : 'Nothing was recorded.', total, marks ? JSON.stringify(marks) : null, Number(cutShort), track.id);
     db.run("UPDATE takes SET pack_status = 'waiting' WHERE id = ?", track.take_id);
     packs.schedule(track.take_id);
   }
@@ -429,7 +450,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     if (!take.stopped_at) fail(409, 'Stop the recording first.');
     for (const t of db.all<TrackRow>("SELECT * FROM tracks WHERE take_id = ? AND status IN ('receiving', 'failed')", take.id)) {
       const count = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM chunks WHERE track_id = ?', t.id)!.n;
-      finishTrack(t, missing(t.id, count)[0] ?? count, null);
+      finishTrack(t, missing(t.id, count)[0] ?? count, null, t.status === 'receiving' || Boolean(t.cut_short));
     }
     db.run("UPDATE takes SET pack_status = 'waiting' WHERE id = ?", take.id);
     packs.schedule(take.id);
@@ -465,9 +486,20 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   app.get<{ Params: { id: string } }>('/api/takes/:id/pack.tar', async (req, reply) => {
     const take = ownTake(req, req.params.id);
     if (take.pack_status !== 'ready') fail(409, 'The recording is not ready yet.');
-    const child = spawn('tar', ['-cf', '-', '-C', join(storage.packDir(take.session_id, take.id), '..'), 'pack'], { stdio: ['ignore', 'pipe', 'ignore'] });
-    child.on('error', (e) => log(`tar: ${String(e)}`));
-    reply.raw.on('close', () => child.kill());
+    // Finished episodes and the edit go too, so that nothing is left behind when the host then deletes the recording.
+    const extra = existsSync(edits.dir(take)) ? ['--exclude', '.work', 'edits'] : [];
+    const child = spawn('tar', ['-cf', '-', '-C', storage.takeDir(take.session_id, take.id), 'pack', ...extra], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const whole = new Promise<boolean>((done) => {
+      child.on('error', (e) => { log(`tar: ${String(e)}`); done(false); });
+      child.on('exit', (code) => done(code === 0));
+    });
+    reply.raw.on('close', () => {
+      const sent = reply.raw.writableFinished;
+      child.kill();
+      void whole.then((ok) => {
+        if (ok && sent && req.method === 'GET') db.run('UPDATE takes SET downloaded_at = ? WHERE id = ?', Date.now(), take.id);
+      }).catch(() => {});
+    });
     reply.header('content-disposition', `attachment; filename="recording-take-${take.number}.tar"`);
     return reply.type('application/x-tar').send(child.stdout);
   });
@@ -492,10 +524,54 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
 
   // ---- AI tools ----
 
-  if (config.aiTools) {
-    const whoIs = addOAuth(app, { db, config, requireHost, fail });
-    addMcp(app, { db, studio, storage, edits, version: VERSION, link: (path) => config.publicUrl + path, guestUrl, createSession, whoIs, origins: config.origins });
-  }
+  /** Off until the owner turns it on in Settings, unless whoever installed the studio has decided for them. */
+  const aiOn = () => config.aiTools ?? db.setting('ai_tools') === 'on';
+  await app.register(async (ai) => {
+    ai.addHook('onRequest', async () => aiOn() ? undefined : fail(404, 'Not found.'));
+    const whoIs = addOAuth(ai, { db, config, requireHost, fail });
+    addMcp(ai, { db, studio, storage, edits, version: VERSION, link: (path) => config.publicUrl + path, guestUrl, createSession, whoIs, origins: config.origins });
+  });
+
+  // ---- Settings ----
+
+  const sizes = async (hostId: string) => Promise.all(db.all<TakeRow & { title: string }>(
+    'SELECT t.*, s.title FROM takes t JOIN sessions s ON s.id = t.session_id WHERE s.host_id = ? ORDER BY t.started_at DESC', hostId,
+  ).map(async (t) => ({ take: t, bytes: await storage.sizeOf(storage.takeDir(t.session_id, t.id)) })));
+
+  app.get('/api/settings', async (req) => {
+    const host = requireHost(req);
+    const there = await storage.check();
+    const mine = there ? await sizes(host.id) : [];
+    const { speech } = config;
+    return {
+      runsAs: config.runsAs, owner: db.get<HostRow>('SELECT * FROM hosts WHERE owner = 1')?.name ?? '',
+      address: config.publicUrl,
+      // The machine's name is enough. An address can hold a password.
+      transcripts: !speech ? { by: 'nobody' } : speech.server ? { by: 'server', where: new URL(speech.server).host } : { by: 'here' },
+      aiTools: { on: aiOn(), decided: config.aiTools !== null },
+      recordings: {
+        where: host.owner ? config.recordingsName || (config.runsAs === 'docker' ? '' : config.recordingsDir) : null,
+        freeBytes: there ? await storage.freeBytes() : null, keepFreeBytes: config.minFreeBytes,
+        list: mine.map(({ take: t, bytes }) => ({
+          id: t.id, sessionId: t.session_id, title: t.title, number: t.number, startedAt: t.started_at, bytes, downloadedAt: t.downloaded_at,
+          state: !t.stopped_at ? 'recording' : t.pack_status === 'ready' ? 'ready' : t.pack_status === 'building' ? 'preparing'
+            : db.get("SELECT 1 FROM tracks WHERE take_id = ? AND status = 'receiving'", t.id) ? 'uploading' : t.pack_status === 'failed' ? 'failed' : db.get('SELECT 1 FROM tracks WHERE take_id = ?', t.id) ? 'preparing' : 'empty',
+        })),
+      },
+    };
+  });
+  app.patch<{ Body: { aiTools: boolean } }>('/api/settings', { schema: body({ aiTools: { type: 'boolean' } }) }, async (req) => {
+    requireOwner(req);
+    if (config.aiTools !== null) fail(409, 'This is decided where the studio was installed.');
+    db.set('ai_tools', req.body.aiTools ? 'on' : 'off');
+    return { ok: true };
+  });
+
+  addHosts(app, {
+    db, publicUrl: config.publicUrl, limit: loginLimit, linkLimit: joinLimit, requireHost, requireOwner, requireOurPage, signIn, fail, deleteSession,
+    usedBy: async (hostId) => (await sizes(hostId)).reduce((n, t) => n + t.bytes, 0),
+    isRecording: (id) => studio.isRecordingIn(id), kick: (id) => studio.kickSession(id),
+  });
 
   // ---- The web app ----
 

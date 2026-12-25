@@ -1,17 +1,28 @@
 import { type ComponentChildren, render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { size } from './api.ts';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { api, message, size } from './api.ts';
 import { store } from './store.ts';
 import { uploader } from './uploader.ts';
+
+export const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' });
+export const field = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? '');
+
+export function useLoad<T>(path: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState('');
+  const load = useCallback(() => api<T>('GET', path).then((d) => { setData(d); setError(''); }, (e) => setError(message(e))), [path]);
+  useEffect(() => void load(), [load]);
+  return { data, error, load };
+}
 
 export function go(path: string) {
   history.pushState(null, '', path);
   dispatchEvent(new PopStateEvent('popstate'));
 }
 
-export function Link(props: { to: string; class?: string; children: ComponentChildren }) {
+export function Link(props: { to: string; class?: string; current?: boolean; children: ComponentChildren }) {
   return (
-    <a href={props.to} class={props.class} onClick={(e) => {
+    <a href={props.to} class={props.class} aria-current={props.current ? 'page' : undefined} onClick={(e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
       go(props.to);

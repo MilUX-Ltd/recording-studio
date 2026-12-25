@@ -14,7 +14,7 @@
 
 **Can I record sound only?** Each person needs a camera to join, and it is recorded. Cover it if you like, and use only the sound files afterwards.
 
-**Can two people host?** Two people can each have an account on one server, but they cannot see each other's sessions. In a session there is one host. The Mac app has one account.
+**Can other people use my studio?** Yes. [Give them an account](HOST-GUIDE.md#let-someone-else-use-your-studio) and they record on their own. You cannot see each other's sessions. In a session there is one host.
 
 **Two of us are in the same room. How do we join?** On two computers, with headphones, and sit well apart. Each microphone hears both of you otherwise. One computer records one microphone.
 
