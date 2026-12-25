@@ -117,7 +117,7 @@ export class Uploader {
           if (res.complete) break;
           for (const seq of res.missing) {
             const chunk = await store.chunk(track.id, seq);
-            if (!chunk) throw new ApiError(409, 'Part of this recording is missing from this computer.');
+            if (!chunk) throw new ApiError(409, 'Part of it is missing from this computer.');
             job.queue.push({ seq, bytes: chunk.blob.size });
           }
           this.emit();
@@ -140,7 +140,7 @@ export class Uploader {
     try {
       for (let i = 0; i < 5 && this.live && job.track.kind !== 'mic' && this.congested(); i++) await wait(2000);
       const chunk = await store.chunk(job.track.id, item.seq);
-      if (!chunk) throw new ApiError(409, 'Part of this recording is missing from this computer.');
+      if (!chunk) throw new ApiError(409, 'Part of it is missing from this computer.');
       const data = await chunk.blob.arrayBuffer();
       const sha = hex(await crypto.subtle.digest('SHA-256', data));
       await this.retry(async () => {

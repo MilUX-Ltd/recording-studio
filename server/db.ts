@@ -52,16 +52,39 @@ const MIGRATIONS = [
   ALTER TABLE takes ADD COLUMN transcript_status TEXT;
   ALTER TABLE takes ADD COLUMN transcript_error TEXT;
   `,
+  `
+  ALTER TABLE takes ADD COLUMN render_status TEXT;
+  ALTER TABLE takes ADD COLUMN render_error TEXT;
+  ALTER TABLE sessions ADD COLUMN consent TEXT;
+  ALTER TABLE participants ADD COLUMN consent TEXT;
+  CREATE TABLE ai_tools (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris TEXT NOT NULL, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE ai_codes (
+    code_hash TEXT PRIMARY KEY, tool_id TEXT NOT NULL REFERENCES ai_tools(id) ON DELETE CASCADE,
+    host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE ai_grants (
+    id TEXT PRIMARY KEY, tool_id TEXT NOT NULL REFERENCES ai_tools(id) ON DELETE CASCADE,
+    host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, used_at INTEGER NOT NULL,
+    access_hash TEXT NOT NULL UNIQUE, access_expires_at INTEGER NOT NULL,
+    refresh_hash TEXT NOT NULL UNIQUE, refreshed_at INTEGER NOT NULL, old_refresh_hash TEXT
+  );
+  `,
 ];
 
 export interface HostRow { id: string; name: string; email: string; password_hash: string; created_at: number }
-export interface SessionRow { id: string; host_id: string; title: string; guest_token: string; created_at: number }
+export interface SessionRow { id: string; host_id: string; title: string; guest_token: string; created_at: number; consent: string | null }
 export interface ParticipantRow {
   id: string; session_id: string; role: 'host' | 'guest'; name: string; token_hash: string;
   consent_at: number | null; removed_at: number | null; created_at: number;
+  /** The exact words this person agreed to. */
+  consent: string | null;
 }
 export interface TakeRow {
   id: string; session_id: string; number: number; started_at: number; stopped_at: number | null; transcript_status: 'working' | 'ready' | 'failed' | null; transcript_error: string | null;
+  render_status: 'working' | 'ready' | 'failed' | null; render_error: string | null;
   pack_status: 'waiting' | 'building' | 'ready' | 'failed'; pack_error: string | null;
 }
 export interface TrackRow {

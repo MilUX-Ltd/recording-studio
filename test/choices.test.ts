@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
 import { Ice } from '../server/ice.ts';
 import { speechSettings } from '../tools/speech.ts';
-import { bearer, media, sha, studio, upload } from './helpers.ts';
+import { WORDS, bearer, media, sha, studio, upload } from './helpers.ts';
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'studio-choice-'));
 
@@ -18,7 +18,7 @@ test('recordings go to the chosen folder and the database stays behind; a missin
   const s = await studio({ RECORDINGS_DIR: nas });
   await s.setup();
   const session = await s.newSession();
-  const token = (await s.call('POST', `/api/join/${session.guestToken}`, { name: 'Gus', consent: true })).json().token as string;
+  const token = (await s.call('POST', `/api/join/${session.guestToken}`, { name: 'Gus', consent: true, wording: WORDS })).json().token as string;
   s.db.run('INSERT INTO takes (id, session_id, number, started_at) VALUES (?, ?, 1, ?)', 'take000001', session.id, Date.now());
   await s.call('PUT', '/api/studio/tracks/nasmic0001', { takeId: 'take000001', kind: 'mic', mime: 'audio/pcm', startedAt: Date.now(), sampleRate: 48_000 }, bearer(token));
   const part = Buffer.alloc(300, 1);
@@ -120,7 +120,7 @@ test('each recording is transcribed by itself, and a speech server that is down 
   const s = await studio({ SPEECH_SERVER: `http://127.0.0.1:${(speech.address() as AddressInfo).port}` });
   await s.setup();
   const session = await s.newSession();
-  const token = (await s.call('POST', `/api/join/${session.guestToken}`, { name: 'Gus', consent: true })).json().token as string;
+  const token = (await s.call('POST', `/api/join/${session.guestToken}`, { name: 'Gus', consent: true, wording: WORDS })).json().token as string;
   const t0 = Date.now() - 60_000;
   s.db.run('INSERT INTO takes (id, session_id, number, started_at, stopped_at) VALUES (?, ?, 1, ?, ?)', 'takespeech', session.id, t0, t0 + 2000);
   await upload(s, token, 'speechmic1', { takeId: 'takespeech', kind: 'mic', mime: 'audio/pcm', startedAt: t0, sampleRate: 48_000 },

@@ -254,7 +254,7 @@ ipcMain.handle('save', async (_e, given: { settings: Settings; secrets: Partial<
     reach: ['here', 'temporary', 'own'].includes(g.reach) ? g.reach : 'here',
     speech: ['none', 'here', 'server'].includes(g.speech) ? g.speech : 'none',
     address: tidyAddress(text(g.address)).replace('https://', '') || text(g.address), recordings: text(g.recordings), relayKeyId: text(g.relayKeyId),
-    speechServer: text(g.speechServer), speechModel: text(g.speechModel), language: text(g.language) || 'en',
+    speechServer: text(g.speechServer), speechModel: text(g.speechModel), language: text(g.language) || 'en', aiTools: g.aiTools === true,
   };
   // An empty box means "leave it as it was", because saved secrets are never shown again.
   if (given.secrets.tunnelToken) secrets.tunnelToken = tidyToken(text(given.secrets.tunnelToken));

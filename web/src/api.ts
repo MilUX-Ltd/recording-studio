@@ -35,9 +35,11 @@ export interface TrackView {
 export interface TakeView {
   id: string; number: number; startedAt: number; stoppedAt: number | null; packStatus: 'waiting' | 'building' | 'ready' | 'failed';
   transcriptStatus: 'working' | 'ready' | 'failed' | null; transcriptError: string | null;
+  renderStatus: 'working' | 'ready' | 'failed' | null; renderError: string | null; renderProgress: string | null;
+  episodes: { name: string; draft: boolean; bytes: number; madeAt: number }[];
   packError: string | null; files: { path: string; bytes: number }[]; markers: { at: number; label: string }[]; tracks: TrackView[];
 }
-export interface SessionView { id: string; title: string; createdAt: number; guestUrl: string; takes: TakeView[] }
+export interface SessionView { id: string; title: string; createdAt: number; guestUrl: string; consent: string; agreed: { name: string; at: number; wording: string }[]; takes: TakeView[] }
 
 export const size = (bytes: number) =>
   bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(bytes ? 1 : 0, Math.round(bytes / 1e3))} KB`;

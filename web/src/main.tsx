@@ -8,10 +8,10 @@ import './style.css';
 import { type SessionView, type TakeView, api, clock, message, size } from './api.ts';
 import { GreenRoom, StudioRoom } from './studio.tsx';
 import type { Local } from './studio-client.ts';
-import { CopyButton, Link, Problem, Uploads, go, useAction } from './ui.tsx';
+import { CopyButton, Link, Problem, Uploads, ask, go, useAction } from './ui.tsx';
 import { uploader } from './uploader.ts';
 
-interface Status { needsSetup: boolean; host: { name: string; email: string } | null; version: string }
+interface Status { needsSetup: boolean; host: { name: string; email: string } | null; version: string; aiTools: boolean }
 
 const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' });
 const field = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? '');
@@ -31,7 +31,7 @@ function Setup({ onDone }: { onDone: () => void }) {
   return (
     <main class="narrow">
       <h1>Set up your studio</h1>
-      <p>You are the first person here, so this creates the host account. Guests never need one.</p>
+      <p>Create your host account. Guests never need one.</p>
       <form onSubmit={(e) => {
         e.preventDefault();
         const f = e.currentTarget;
@@ -41,12 +41,12 @@ function Setup({ onDone }: { onDone: () => void }) {
         });
       }}>
         {code ? <input name="token" type="hidden" value={code} />
-          : <label>Setup code<input name="token" required autocomplete="off" /><span class="hint">Printed in the server log when the studio starts.</span></label>}
-        <label>Your name<input name="name" required maxLength={80} autocomplete="name" /><span class="hint">Guests see this.</span></label>
-        <label>Email<input name="email" type="email" required autocomplete="username" /></label>
+          : <label>Setup code<input name="token" required autocomplete="off" /><span class="hint">This proves the studio is yours. It is in the server’s log, printed when the studio starts.</span></label>}
+        <label>Your name<input name="name" required maxLength={80} autocomplete="name" /><span class="hint">Guests see this on their invitation.</span></label>
+        <label>Email<input name="email" type="email" required autocomplete="username" /><span class="hint">Only for signing in. The studio never sends email.</span></label>
         <label>Password<input name="password" type="password" required minLength={12} autocomplete="new-password" /><span class="hint">At least 12 characters.</span></label>
         <Problem>{error}</Problem>
-        <button class="primary" disabled={busy}>Create the studio</button>
+        <button class="primary" disabled={busy}>Create your account</button>
       </form>
     </main>
   );
@@ -57,7 +57,7 @@ function Login({ onDone }: { onDone: () => void }) {
   return (
     <main class="narrow">
       <h1>Sign in</h1>
-      <p>Here to be interviewed? You do not need to sign in. Use the link your host sent you.</p>
+      <p>Here as a guest? You do not need an account. Open the link your host sent you.</p>
       <form onSubmit={(e) => {
         e.preventDefault();
         const f = e.currentTarget;
@@ -86,7 +86,7 @@ function Sessions() {
         const title = field(e.currentTarget, 'title');
         void create.run(async () => go(`/sessions/${(await api<{ id: string }>('POST', '/api/sessions', { title })).id}`));
       }}>
-        <label>New session<input name="title" required maxLength={120} placeholder="Episode 1 with Sam" /></label>
+        <label>Name your next session<input name="title" required maxLength={120} placeholder="Conversation with Sam" /><span class="hint">Guests see this name.</span></label>
         <button class="primary" disabled={create.busy}>Create session</button>
       </form>
       <Problem>{create.error || error}</Problem>
@@ -99,8 +99,8 @@ function Sessions() {
             </li>
           ))}
         </ul>
-      ) : <p>Nothing here yet. Create a session, send your guest the link, and record.</p>)}
-      {data?.freeBytes === null && <p class="notice" role="alert">The place where recordings are kept is not connected. Check the disk or network share.</p>}
+      ) : <p>No sessions yet. Name one to get a link for your guests.</p>)}
+      {data?.freeBytes === null && <p class="notice" role="alert">The studio cannot find your recordings. Connect the disk or network drive that holds them. You cannot record until it is back.</p>}
       {data?.freeBytes != null && <p class="muted">{size(data.freeBytes)} free for recordings. One person in 4K needs about 13 GB an hour, or 6 GB in 1080p.</p>}
     </main>
   );
@@ -125,49 +125,53 @@ function Take({ take, reload }: { take: TakeView; reload: () => void }) {
       )}
       {take.tracks.length > 0 ? (
         <div class="scroll"><table>
-          <thead><tr><th>Person</th><th>Track</th><th>Quality</th><th>Size</th><th>State</th></tr></thead>
+          <thead><tr><th>Person</th><th>What</th><th>Quality</th><th>Size</th><th>State</th></tr></thead>
           <tbody>
             {take.tracks.map((t) => (
               <tr key={t.id}>
                 <td>{t.person}</td><td>{KIND[t.kind]}</td>
-                <td class="mono">{t.width ? `${t.width} × ${t.height}, ${Math.round(t.fps ?? 0)} fps` : '24-bit WAV'}</td><td class="mono">{size(t.bytes)}</td>
-                <td>{t.status === 'ready' ? 'Safe on the server' : t.status === 'failed' ? `Failed. ${t.error}`
+                <td class="mono">{t.width ? `${t.width} × ${t.height}, ${Math.round(t.fps ?? 0)} fps` : 'Full quality sound'}</td><td class="mono">{size(t.bytes)}</td>
+                <td>{t.status === 'ready' ? 'Safe on the server' : t.status === 'failed' ? `Did not work. ${t.error}`
                   : t.status === 'uploaded' ? 'Preparing' : t.totalChunks ? `Uploading, ${t.chunks} of ${t.totalChunks}` : 'Uploading'}</td>
               </tr>
             ))}
           </tbody>
         </table></div>
-      ) : take.stoppedAt && <p>Nothing has arrived for this recording.</p>}
+      ) : take.stoppedAt && <p>Nothing was recorded.</p>}
       {take.stoppedAt && (arriving || failed) && (
         <details>
           <summary>{arriving ? 'Is an upload stuck?' : 'Did something fail?'}</summary>
-          <p>If a guest closed their browser early, ask them to open the invitation link again on the same computer. The rest uploads by itself. If they cannot, you can build the recording from what has arrived.</p>
+          <p>Ask the guest to open the invitation link again, on the same computer and in the same browser. The rest uploads by itself. If they cannot, use what has arrived so far.</p>
           <button type="button" disabled={busy} onClick={() => run(() => api('POST', `/api/takes/${take.id}/finish-without-missing`).then(reload))}>Use what has arrived</button>
         </details>
       )}
       {take.packStatus === 'building' && <p role="status">Lining up everyone’s sound and video.</p>}
-      {take.packStatus === 'failed' && <Problem>Could not build the edit pack. {take.packError}</Problem>}
+      {take.packStatus === 'failed' && <Problem>The files could not be prepared. The recording itself is safe. {take.packError}</Problem>}
       {take.packStatus === 'ready' && (
         <>
           {mix && <audio controls preload="none" src={`${files}/${mix.path}`} aria-label={`Quick listen to recording ${take.number}`} />}
           <div class="actions">
-            <button type="button" class="primary" disabled={busy} onClick={() => run(async () => setLink((await api<{ url: string }>('POST', `/api/takes/${take.id}/pack-link`)).url))}>Edit with Claude</button>
-            <a class="button" href={`/api/takes/${take.id}/pack.tar`} download>Download everything ({size(total)})</a>
+            <a class="button primary" href={`/api/takes/${take.id}/pack.tar`} download>Download everything ({size(total)})</a>
+            <button type="button" disabled={busy} onClick={() => run(async () => setLink((await api<{ url: string }>('POST', `/api/takes/${take.id}/pack-link`)).url))}>Get an editing link</button>
           </div>
-          {take.transcriptStatus === 'working' && <p role="status">Writing the transcript. You can start editing when it is done.</p>}
+          {take.transcriptStatus === 'working' && <p role="status">The transcript is being written.</p>}
           {take.transcriptStatus === 'ready' && <p><a href={`${files}/transcript.md`} download>Download the transcript</a></p>}
           {take.transcriptStatus === 'failed' && (
-            <div class="notice"><p>The transcript could not be made. The recording is safe. {take.transcriptError}</p>
+            <div class="notice"><p>The transcript did not work. The recording is safe. {take.transcriptError}</p>
               <button type="button" disabled={busy} onClick={() => run(() => api('POST', `/api/takes/${take.id}/transcribe`).then(reload))}>Try the transcript again</button></div>
           )}
           {link && (
             <div class="handoff">
-              <p>In your copy of this project, open Claude Code and paste this. The link works for seven days and gives access to this recording only.</p>
-              <pre>{`Edit my recording with me. Fetch it with:\nnode tools/studio.ts pull ${link}`}</pre>
-              <CopyButton text={`Edit my recording with me. Fetch it with:\nnode tools/studio.ts pull ${link}`}>Copy</CopyButton>
+              <p>For anyone editing with this project’s own tools, by hand or with an AI assistant. The command fetches the recording, with instructions inside.</p>
+              <pre>{`node tools/studio.ts pull ${link}`}</pre>
+              <CopyButton text={`node tools/studio.ts pull ${link}`}>Copy</CopyButton>
+              <p class="hint">Whoever has this link can download this recording for seven days.</p>
             </div>
           )}
-          <details><summary>Files</summary>
+          {take.renderStatus === 'working' && <p role="status">Your episode is being made. {take.renderProgress}</p>}
+          {take.renderStatus === 'failed' && <Problem>The episode did not work. {take.renderError}</Problem>}
+          {[...take.episodes].sort((a, b) => b.madeAt - a.madeAt).map((e) => <Episode key={e.name + e.madeAt} take={take} episode={e} />)}
+          <details><summary>All files</summary>
             <ul class="files">{take.files.map((f) => <li key={f.path}><a href={`${files}/${f.path}`} download>{f.path}</a> <span class="mono muted">{size(f.bytes)}</span></li>)}</ul>
           </details>
         </>
@@ -178,10 +182,21 @@ function Take({ take, reload }: { take: TakeView; reload: () => void }) {
   );
 }
 
+function Episode({ take, episode: e }: { take: TakeView; episode: TakeView['episodes'][number] }) {
+  const src = `/api/takes/${take.id}/episodes/${e.name}?${e.madeAt}`;
+  const label = `${e.draft ? 'Draft' : 'Finished episode'}, made ${day.format(e.madeAt)}`;
+  return (
+    <figure class="episode">
+      {e.name.endsWith('.mp4') ? <video controls preload="metadata" src={src} aria-label={label} /> : <audio controls preload="none" src={src} aria-label={label} />}
+      <figcaption>{label}. <a href={src} download={`${e.draft ? 'draft' : 'episode'}-${take.number}.${e.name.split('.').at(-1)}`}>Download ({size(e.bytes)})</a></figcaption>
+    </figure>
+  );
+}
+
 function Session({ id }: { id: string }) {
   const { data, error, load } = useLoad<SessionView>(`/api/sessions/${id}`);
   const act = useAction();
-  const active = data?.takes.some((t) => !t.stoppedAt || t.packStatus === 'building' || t.transcriptStatus === 'working' || (t.packStatus === 'waiting' && t.tracks.length));
+  const active = data?.takes.some((t) => !t.stoppedAt || t.packStatus === 'building' || t.transcriptStatus === 'working' || t.renderStatus === 'working' || (t.packStatus === 'waiting' && t.tracks.length));
   useEffect(() => {
     const timer = setInterval(load, active ? 3000 : 15_000);
     return () => clearInterval(timer);
@@ -193,21 +208,109 @@ function Session({ id }: { id: string }) {
       <h1>{data.title}</h1>
       <section class="card">
         <h2>Invite your guests</h2>
-        <p>Everyone can use the same link. They need a computer with Chrome and, ideally, headphones.</p>
+        <p>Send everyone this link. They need Chrome on a computer, and headphones if they have them.</p>
         <div class="row">
           <input readOnly aria-label="Invitation link" value={data.guestUrl} onFocus={(e) => e.currentTarget.select()} />
           <CopyButton text={data.guestUrl}>Copy link</CopyButton>
         </div>
         <div class="actions">
           <Link class="button primary" to={`/studio/${data.id}`}>Go to the studio</Link>
-          <button type="button" class="quiet" onClick={() => confirm('Replace the link? The old one stops working. Guests already in the studio stay.') && act.run(() => api('POST', `/api/sessions/${id}/guest-link`).then(load))}>Replace the link</button>
+          <button type="button" class="quiet" onClick={async () => await ask('Replace the invitation link?', 'The old link stops working, so you will need to send the new one. Guests already in the studio stay.', 'Replace it', 'Keep it') && act.run(() => api('POST', `/api/sessions/${id}/guest-link`).then(load))}>Replace the link</button>
         </div>
       </section>
+      <details>
+        <summary>What guests agree to</summary>
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          const consent = field(e.currentTarget, 'consent');
+          void act.run(async () => { await api('PATCH', `/api/sessions/${id}`, { consent }); await load(); });
+        }}>
+          <label>Guests tick a box beside these words before they can join
+            <textarea name="consent" rows={4} maxLength={2000} defaultValue={data.consent} /></label>
+          <p class="hint">Say how you will use the recording and how long you will keep it. Your next session starts with the same words. Clear the box to go back to the standard ones.</p>
+          <button disabled={act.busy}>Save these words</button>
+        </form>
+        {data.agreed.length > 0 && <ul>{data.agreed.map((a) => <li key={a.at}>{a.name} agreed on {day.format(a.at)}: “{a.wording}”</li>)}</ul>}
+      </details>
       <h2>Recordings</h2>
-      {data.takes.length ? data.takes.map((t) => <Take key={t.id} take={t} reload={load} />) : <p>Nothing here yet. Recordings appear after you stop.</p>}
+      {data.takes.length ? data.takes.map((t) => <Take key={t.id} take={t} reload={load} />) : <p>No recordings yet. They appear here as soon as you start one in the studio.</p>}
       <Problem>{act.error || error}</Problem>
-      <p><button type="button" class="quiet" onClick={() => confirm(`Delete “${data.title}” and all its recordings? This cannot be undone.`)
+      <p><button type="button" class="quiet" onClick={async () => await ask(`Delete “${data.title}”?`, 'This deletes the session and all its recordings from the studio. You cannot undo it.', 'Delete it', 'Keep it')
         && act.run(async () => { await api('DELETE', `/api/sessions/${id}`); go('/'); })}>Delete this session</button></p>
+    </main>
+  );
+}
+
+/** An AI tool has sent the host here to ask for access. */
+function Approve() {
+  const [ask] = useState(() => Object.fromEntries([...new URLSearchParams(location.search)]
+    .filter(([k]) => ['client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'response_type', 'resource', 'state', 'scope'].includes(k))));
+  const [who, setWho] = useState<{ name: string; sentTo: string } | null>(null);
+  const [done, setDone] = useState(false);
+  const { busy, error, run } = useAction();
+  useEffect(() => void run(async () => setWho(await api('POST', '/api/ai-tools/ask', ask))), []);
+  const decide = (what: 'allow' | 'refuse') => run(async () => {
+    const { redirect } = await api<{ redirect: string }>('POST', `/api/ai-tools/${what}`, ask);
+    setDone(true);
+    location.assign(redirect);
+  });
+  if (done) return <main class="narrow"><h1>Go back to your AI tool</h1><p>You can close this tab.</p></main>;
+  if (!who) return <main class="narrow"><h1>Connect an AI tool</h1><Problem>{error}</Problem></main>;
+  return (
+    <main class="narrow">
+      <h1>Connect “{who.name}”?</h1>
+      <p>Only connect it if you have just asked to. The answer goes to <strong>{who.sentTo}</strong>.</p>
+      <h2>It will be able to</h2>
+      <ul>
+        <li>see your sessions, who is in the studio, and transcripts</li>
+        <li>create sessions and invitation links</li>
+        <li>start and stop recording, and mark moments</li>
+        <li>save edits and make episodes</li>
+      </ul>
+      <h2>It will not be able to</h2>
+      <ul>
+        <li>delete anything, or change your settings or password</li>
+        <li>join the studio, or hear or watch your recordings, beyond still pictures from an edit</li>
+      </ul>
+      <p class="hint">Transcripts and pictures from your edits are sent to the company that runs the tool. Check that your guests would be happy with that.</p>
+      <Problem>{error}</Problem>
+      <div class="actions">
+        <button type="button" class="primary" disabled={busy} onClick={() => decide('allow')}>Connect</button>
+        <button type="button" disabled={busy} onClick={() => decide('refuse')}>Do not connect</button>
+      </div>
+    </main>
+  );
+}
+
+function AiTools() {
+  const { data, error, load } = useLoad<{ address: string; connected: { id: string; name: string; since: number; usedAt: number }[] }>('/api/ai-tools');
+  const act = useAction();
+  if (!data) return <main><Problem>{error}</Problem></main>;
+  return (
+    <main>
+      <h1>AI tools</h1>
+      <p>Connect an AI assistant to set up sessions, run recordings and edit by chatting. It works with any tool that supports MCP servers, such as Claude, ChatGPT or Cursor.</p>
+      <section class="card">
+        <h2>Connect a tool</h2>
+        <ol>
+          <li>In your AI tool, find where to add a connector or MCP server.</li>
+          <li>Paste this address.</li>
+          <li>The tool opens this studio and asks you to approve it.</li>
+        </ol>
+        <div class="row">
+          <input readOnly aria-label="Address for AI tools" value={data.address} onFocus={(e) => e.currentTarget.select()} />
+          <CopyButton text={data.address}>Copy address</CopyButton>
+        </div>
+        {data.address.startsWith('http:') && <p class="hint">This address works for tools on this computer. A tool that runs on a website needs your studio’s public address.</p>}
+      </section>
+      <h2>Connected tools</h2>
+      {data.connected.length ? (
+        <ul class="list">{data.connected.map((c) => (
+          <li key={c.id}><strong>{c.name}</strong> <span class="muted">Last used {day.format(c.usedAt)}.</span>{' '}
+            <button type="button" class="quiet" onClick={async () => await ask(`Disconnect ${c.name}?`, 'It stops working straight away. You can connect it again later.', 'Disconnect', 'Keep it') && act.run(() => api('DELETE', `/api/ai-tools/${c.id}`).then(load))}>Disconnect</button></li>
+        ))}</ul>
+      ) : <p>No tools are connected.</p>}
+      <Problem>{act.error}</Problem>
     </main>
   );
 }
@@ -249,7 +352,7 @@ function HostStudio({ id }: { id: string }) {
 }
 
 function Join({ invite }: { invite: string }) {
-  const [info, setInfo] = useState<{ sessionId: string; title: string; hostName: string } | null>(null);
+  const [info, setInfo] = useState<{ sessionId: string; title: string; hostName: string; consent: string } | null>(null);
   const [me, setMe] = useState<{ token: string; name: string } | null>(null);
   const [local, setLocal] = useState<Local | null>(null);
   const [error, setError] = useState('');
@@ -257,7 +360,7 @@ function Join({ invite }: { invite: string }) {
   const key = useRef('');
   useEffect(() => {
     void (async () => {
-      const i = await api<{ sessionId: string; title: string; hostName: string }>('GET', `/api/join/${invite}`);
+      const i = await api<{ sessionId: string; title: string; hostName: string; consent: string }>('GET', `/api/join/${invite}`);
       key.current = `studio-guest-${i.sessionId}`;
       setMe(await rejoin(key.current));
       setInfo(i);
@@ -267,34 +370,34 @@ function Join({ invite }: { invite: string }) {
   if (error) return <main class="narrow"><h1>Join a recording</h1><Problem>{error}</Problem></main>;
   if (!info) return null;
   if (!('MediaRecorder' in window) || !navigator.mediaDevices?.getUserMedia || !navigator.locks) {
-    return <main class="narrow"><h1>{info.title}</h1><p>This browser cannot record. Open this page in an up-to-date version of Chrome on a computer.</p></main>;
+    return <main class="narrow"><h1>{info.title}</h1><p>This browser cannot record. Open this link in Chrome on a computer.</p></main>;
   }
   if (me && local) return <StudioRoom token={me.token} name={me.name} local={local} onLeave={() => setLocal(null)} />;
   if (me) return <GreenRoom title={info.title} onReady={setLocal} />;
   return (
     <main class="narrow">
-      <p class="eyebrow">{info.hostName} has invited you to record</p>
+      <p class="eyebrow">{info.hostName} has invited you to a recording</p>
       <h1>{info.title}</h1>
       <form onSubmit={(e) => {
         e.preventDefault();
         const f = e.currentTarget;
         void run(async () => {
-          const { token } = await api<{ token: string }>('POST', `/api/join/${invite}`, { name: field(f, 'name'), consent: field(f, 'consent') === 'on' });
+          const { token } = await api<{ token: string }>('POST', `/api/join/${invite}`, { name: field(f, 'name'), consent: field(f, 'consent') === 'on', wording: info.consent });
           localStorage.setItem(key.current, token);
           setMe(await rejoin(key.current));
         });
       }}>
         <label>Your name<input name="name" required maxLength={60} autocomplete="name" /><span class="hint">The others see this.</span></label>
-        <label class="inline"><input type="checkbox" name="consent" required /> I agree that {info.hostName} may record my video, sound and any screen I share.</label>
-        <p class="hint">Recording happens on your own computer and is sent to {info.hostName}’s server while you talk. You will always see when recording is on. To have your recording deleted, ask {info.hostName}.</p>
+        <label class="inline"><input type="checkbox" name="consent" required /> <span class="consent">{info.consent}</span></label>
+        <p class="hint">You will always see when recording is on. Your computer sends the recording to {info.hostName}’s studio as you talk. Ask {info.hostName} if you want it deleted later.</p>
         <Problem>{joinError}</Problem>
         <button class="primary" disabled={busy}>Continue</button>
       </form>
       <h2>Before you start</h2>
       <ul>
-        <li>Use Chrome on a computer that is plugged in.</li>
-        <li>Wear headphones if you have them.</li>
-        <li>Keep the tab open at the end until it says your upload is finished.</li>
+        <li>Plug in your computer.</li>
+        <li>Put on headphones if you have them.</li>
+        <li>At the end, keep the tab open until it says your recording is uploaded.</li>
       </ul>
     </main>
   );
@@ -320,6 +423,7 @@ function App() {
   else if (!status) view = <main class="narrow"><Problem>{error}</Problem></main>;
   else if (status.needsSetup) view = <Setup onDone={() => { go('/'); void refresh(); }} />;
   else if (!status.host) view = <Login onDone={refresh} />;
+  else if (page === 'connect' && status.aiTools) view = location.search.includes('client_id=') ? <Approve /> : <AiTools />;
   else if (page === 'studio' && id) view = <HostStudio key={id} id={id} />;
   else if (page === 'sessions' && id) view = <Session key={id} id={id} />;
   else view = <Sessions />;
@@ -329,6 +433,8 @@ function App() {
       {!inStudio && (
         <nav>
           <Link to="/" class="brand">Recording Studio</Link>
+          <span class="gap" />
+          {status?.host && status.aiTools && <Link to="/connect">AI tools</Link>}
           {status?.host && <button type="button" class="quiet" onClick={() => api('POST', '/api/logout').then(refresh)}>Sign out</button>}
         </nav>
       )}

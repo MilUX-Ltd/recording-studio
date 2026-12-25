@@ -2,7 +2,7 @@
 // Command-line tools for turning an edit pack into a finished episode. See docs/EDITING.md.
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -179,13 +179,16 @@ export async function loadEdit(file: string) {
   return { edit, pack, manifest };
 }
 
-export async function render(file: string, opts: { draft?: boolean } = {}, say: (m: string) => void = console.log): Promise<string> {
+export async function render(file: string, opts: { draft?: boolean; work?: string } = {}, say: (m: string) => void = console.log): Promise<string> {
   const { edit, pack, manifest: m } = await loadEdit(file);
   const fps = edit.fps ?? 30;
   const full = edit.size ?? [1920, 1080];
   const size: [number, number] = opts.draft ? [640, Math.round((640 * full[1]) / full[0] / 2) * 2] : full;
-  const work = join(pack, '.render');
+  const work = opts.work ?? join(pack, '.render');
   await mkdir(work, { recursive: true });
+  // A pack that was built again has new sound and pictures behind the same names.
+  const built = (await stat(join(pack, 'manifest.json'))).mtimeMs;
+  const used = new Set<string>();
   const wanted = resolve(dirname(file), edit.output);
   const ext = extname(wanted).toLowerCase();
   const soundOnly = ['.m4a', '.mp3', '.wav'].includes(ext);
@@ -193,7 +196,8 @@ export async function render(file: string, opts: { draft?: boolean } = {}, say: 
 
   // Unchanged parts are reused, so a small change to a long episode renders quickly.
   const cached = async (key: unknown, suffix: string, make: (path: string) => Promise<unknown>) => {
-    const path = join(work, createHash('sha256').update(JSON.stringify(key)).digest('hex').slice(0, 20) + suffix);
+    const path = join(work, createHash('sha256').update(JSON.stringify([built, key])).digest('hex').slice(0, 20) + suffix);
+    used.add(basename(path));
     if (!existsSync(path)) {
       const tmp = path.replace(suffix, `.tmp${suffix}`);
       await make(tmp);
@@ -216,6 +220,7 @@ export async function render(file: string, opts: { draft?: boolean } = {}, say: 
 
   const sounds: string[] = [];
   const pictures: string[] = [];
+  const encoder = soundOnly ? null : await videoEncoder();
   for (const [i, s] of edit.segments.entries()) {
     const frames = Math.max(1, Math.round((s.to - s.from) * fps));
     const samples = (frames * RATE) / fps;
@@ -231,9 +236,9 @@ export async function render(file: string, opts: { draft?: boolean } = {}, say: 
     }));
     if (soundOnly) continue;
     say(`Segment ${i + 1} of ${edit.segments.length}`);
-    const quality = opts.draft ? ['-preset', 'ultrafast', '-crf', '28'] : ['-preset', 'medium', '-crf', String(edit.quality ?? 18)];
+    const quality = encoder!(opts.draft ? null : edit.quality ?? 18);
     pictures.push(await cached(['picture', videoArgs('', m, s, size, fps, frames), quality], '.mp4', (out) =>
-      ffmpeg([...videoArgs(pack, m, s, size, fps, frames), '-an', '-c:v', 'libx264', ...quality, '-r', String(fps), '-pix_fmt', 'yuv420p',
+      ffmpeg([...videoArgs(pack, m, s, size, fps, frames), '-an', ...quality, '-r', String(fps), '-pix_fmt', 'yuv420p',
         '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', out])));
   }
 
@@ -258,15 +263,31 @@ export async function render(file: string, opts: { draft?: boolean } = {}, say: 
   const videoIn = soundOnly ? [] : ['-f', 'concat', '-safe', '0', '-i', await listing('pictures.txt', pictures)];
   await ffmpeg([...joined, ...videoIn, '-map', '0:a', ...(soundOnly ? [] : ['-map', '1:v', '-c:v', 'copy']),
     '-af', second, '-ar', String(RATE), ...codec, ...(ext === '.mp4' || ext === '.m4a' ? ['-movflags', '+faststart'] : []), tmp]);
-  await copyFile(tmp, output);
-  await rm(tmp);
+  await rm(output, { force: true });
+  await rename(tmp, output).catch(async (e: NodeJS.ErrnoException) => {
+    if (e.code !== 'EXDEV') throw e;
+    await copyFile(tmp, output);
+    await rm(tmp);
+  });
+  // Parts of earlier versions would otherwise pile up.
+  for (const name of await readdir(work)) if (/^[0-9a-f]{20}\./.test(name) && !used.has(name)) await rm(join(work, name));
   return output;
 }
 
+/** H.264 from whichever encoder this ffmpeg has. The one in the Mac app uses the Mac's own. */
+async function videoEncoder(): Promise<(quality: number | null) => string[]> {
+  const have = (await ffmpeg(['-encoders'], 'info')).toString();
+  if (/ libx264 /.test(have)) return (q) => ['-c:v', 'libx264', ...(q === null ? ['-preset', 'ultrafast', '-crf', '28'] : ['-preset', 'medium', '-crf', String(q)])];
+  // Apple's scale runs the other way, from 1 to 100. 18 becomes 72, which looks the same to most eyes.
+  if (/ h264_videotoolbox /.test(have)) return (q) => ['-c:v', 'h264_videotoolbox', '-allow_sw', '1', '-q:v', String(q === null ? 45 : Math.max(1, Math.min(100, 108 - 2 * q)))];
+  if (/ mpeg4 /.test(have)) return (q) => ['-c:v', 'mpeg4', '-q:v', q === null ? '8' : '2'];
+  throw new Error('This copy of ffmpeg cannot make video. Install one with libx264.');
+}
+
 /** One small picture per segment, so that an edit can be checked by eye without rendering it. */
-export async function look(file: string): Promise<string> {
+export async function look(file: string, folder?: string): Promise<string> {
   const { edit, pack, manifest } = await loadEdit(file);
-  const work = join(pack, '.render', 'look');
+  const work = folder ?? join(pack, '.render', 'look');
   await rm(work, { recursive: true, force: true });
   await mkdir(work, { recursive: true });
   const full = edit.size ?? [1920, 1080];

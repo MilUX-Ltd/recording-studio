@@ -1,3 +1,4 @@
+import type { Risk, RiskCode } from '../../server/risks.ts';
 import { type Signal, PeerLink } from './call.ts';
 import { type Camera, type MicTap, describeCamera } from './media.ts';
 import { type Recording, type Who, recordMic, recordVideo } from './recorder.ts';
@@ -5,7 +6,7 @@ import { uploader } from './uploader.ts';
 
 export interface Peer {
   id: string; name: string; role: 'host' | 'guest'; muted: boolean; headphones: boolean; ready: boolean; recording: boolean;
-  width: number; height: number; fps: number; pendingBytes: number; pendingChunks: number;
+  width: number; height: number; fps: number; pendingBytes: number; pendingChunks: number; weak: boolean; risk: string;
 }
 interface Take { id: string; startsAt: number }
 export interface Local { stream: MediaStream; tap: MicTap; camera: Camera; mime: string; headphones: boolean }
@@ -14,6 +15,8 @@ export interface StudioState {
   phase: 'connecting' | 'live' | 'reconnecting' | 'closed';
   closedReason: string; title: string; role: 'host' | 'guest'; selfId: string;
   peers: Peer[]; take: Take | null; muted: boolean; recording: boolean; error: string; marked: { at: number; label: string }[]; sharing: boolean;
+  /** What is putting the recording at risk. Only a host is told. */
+  risks: Risk[];
 }
 
 const localNow = () => performance.timeOrigin + performance.now();
@@ -21,7 +24,7 @@ const localNow = () => performance.timeOrigin + performance.now();
 export class StudioClient {
   state: StudioState = {
     phase: 'connecting', closedReason: '', title: '', role: 'guest', selfId: '', peers: [], take: null,
-    muted: false, recording: false, error: '', marked: [], sharing: false,
+    muted: false, recording: false, error: '', marked: [], sharing: false, risks: [],
   };
   readonly links = new Map<string, PeerLink>();
   screen: MediaStream | null = null;
@@ -36,6 +39,9 @@ export class StudioClient {
   private recordingTake: string | null = null;
   private startTimer = 0;
   private attempts = 0;
+  private risk: RiskCode | '' = '';
+  private heardAt = 0;
+  private lowSpace = false;
   private timers: number[] = [];
   private statusTimer = 0;
   private wakeLock: WakeLockSentinel | null = null;
@@ -55,7 +61,9 @@ export class StudioClient {
     };
     this.stopUploads = uploader.subscribe(() => this.queueStatus());
     this.connect();
-    this.timers.push(window.setInterval(() => this.ping(), 4000), window.setInterval(() => this.mendLinks(), 2000));
+    this.timers.push(window.setInterval(() => this.ping(), 4000), window.setInterval(() => this.mendLinks(), 2000),
+      window.setInterval(() => this.checkUp(), 1000), window.setInterval(() => void this.checkSpace(), 15_000));
+    void this.checkSpace();
     document.addEventListener('visibilitychange', this.keepAwake);
     void this.keepAwake();
     for (const t of local.stream.getTracks()) {
@@ -98,7 +106,7 @@ export class StudioClient {
     ws.onclose = (e) => {
       if (this.ws !== ws || this.left) return;
       const final: Record<number, string> = {
-        4003: 'You are no longer in this session.', 4008: 'The studio is full.', 4009: 'You opened the studio in another tab.',
+        4003: 'Your host has ended this session or removed you from it.', 4008: 'The studio is full. Ask your host to make room, then go back in.', 4009: 'You opened the studio in another tab, so this one has closed.',
       };
       if (final[e.code]) {
         void this.leave(final[e.code]);
@@ -157,6 +165,9 @@ export class StudioClient {
         return;
       case 'marked':
         this.set({ marked: [...this.state.marked, { at: msg.at, label: msg.label }] });
+        return;
+      case 'risks':
+        this.set({ risks: msg.risks });
         return;
       case 'changed':
         this.onServerChange();
@@ -224,6 +235,7 @@ export class StudioClient {
     } catch (e) {
       this.fail(`Your microphone is not being recorded: ${e instanceof Error ? e.message : String(e)}`);
     }
+    this.heardAt = performance.now();
     this.set({ recording: true });
     this.sendStatus();
   }
@@ -247,6 +259,34 @@ export class StudioClient {
     } catch (e) {
       this.fail(`Your screen is not being recorded: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  // ---- Is this recording safe? ----
+
+  private async checkSpace() {
+    const { usage = 0, quota = Infinity } = (await navigator.storage?.estimate?.().catch(() => null)) ?? {};
+    this.lowSpace = quota - usage < 1e9;
+  }
+  private checkUp() {
+    const now = performance.now();
+    const heard = this.recordings.find((r) => r.kind === 'mic')?.heardAt?.() ?? now;
+    this.heardAt = this.state.muted || !this.state.recording ? now : Math.max(this.heardAt, heard);
+    const risk = this.state.recording ? this.findRisk(now) : '';
+    if (risk === this.risk) return;
+    this.risk = risk;
+    this.sendStatus();
+  }
+  private findRisk(now: number): RiskCode | '' {
+    const ended = (kind: string) => this.local.stream.getTracks().some((t) => t.kind === kind && t.readyState === 'ended');
+    // Pieces arrive every two seconds. Ten without one means they are not reaching the disk.
+    const stuck = (kind: Recording['kind']) => !this.recordings.some((r) => r.kind === kind && now - r.savedAt() < 10_000);
+    if (ended('audio')) return 'microphone';
+    if (stuck('mic')) return 'saving';
+    // A live microphone always hears something. Filtering can take out a quiet room, so allow longer for that.
+    if (now - this.heardAt > (this.local.headphones ? 15_000 : 90_000)) return 'silent';
+    if (ended('video') || stuck('camera')) return 'camera';
+    if (uploader.state.blocked.length) return 'refused';
+    return this.lowSpace ? 'space' : '';
   }
 
   // ---- What the person can do ----
@@ -323,6 +363,7 @@ export class StudioClient {
       t: 'status', status: {
         ...camera, headphones, muted: this.state.muted, ready: true, recording: this.state.recording,
         pendingBytes: uploader.state.pendingBytes, pendingChunks: uploader.state.pendingChunks,
+        weak: this.lastRtt > 600 || uploader.state.offline, risk: this.risk,
       },
     });
   }

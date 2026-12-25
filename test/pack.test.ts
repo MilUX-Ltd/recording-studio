@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { type TestStudio, bearer, media, studio, upload } from './helpers.ts';
+import { WORDS, type TestStudio, bearer, media, studio, upload } from './helpers.ts';
 
 let s: TestStudio;
 before(async () => {
@@ -21,7 +21,7 @@ async function sessionWithTake(startedAt: number, seconds: number) {
   const session = await s.newSession('Sync test');
   const takeId = `take${Math.random().toString(36).slice(2, 10)}`;
   s.db.run('INSERT INTO takes (id, session_id, number, started_at, stopped_at) VALUES (?, ?, 1, ?, ?)', takeId, session.id, startedAt, startedAt + seconds * 1000);
-  const guest = async (name: string) => (await s.call('POST', `/api/join/${session.guestToken}`, { name, consent: true })).json().token as string;
+  const guest = async (name: string) => (await s.call('POST', `/api/join/${session.guestToken}`, { name, consent: true, wording: WORDS })).json().token as string;
   return { ...session, takeId, guest };
 }
 const packStatus = async (id: string) => (await s.call('GET', `/api/sessions/${id}`)).json().takes[0];

@@ -26,17 +26,20 @@ get() {
 if [ ! -x "$OUT/ffprobe" ]; then
   get "https://ffmpeg.org/releases/ffmpeg-$FFMPEG.tar.xz" "$FFMPEG_SHA" ffmpeg.tar.xz
   rm -rf "$WORK/ffmpeg" && mkdir "$WORK/ffmpeg" && tar -xJf "$WORK/ffmpeg.tar.xz" -C "$WORK/ffmpeg" --strip-components 1
+  # Pictures come from the Mac's own encoder. Elsewhere, where this only runs to test the build, a simpler one stands in.
+  if [ "$(uname)" = Darwin ]; then PICTURES="--enable-videotoolbox --enable-encoder=h264_videotoolbox"; else PICTURES="--enable-encoder=mpeg4"; fi
   (
     cd "$WORK/ffmpeg"
     ./configure --quiet --disable-everything --disable-autodetect --disable-network --disable-doc --disable-debug --disable-ffplay \
-      --enable-protocol=file,pipe \
-      --enable-demuxer=matroska,mov,wav,w64,pcm_s16le,pcm_s24le,pcm_f32le \
-      --enable-muxer=mp4,ipod,matroska,webm,wav,pcm_s16le,pcm_s24le,pcm_f32le,null \
-      --enable-parser=h264,hevc,vp8,vp9,av1,opus,aac \
-      --enable-decoder=pcm_s16le,pcm_s24le,pcm_f32le,opus,aac,h264,vp8,vp9 \
-      --enable-encoder=pcm_s16le,pcm_s24le,pcm_f32le,aac \
+      $PICTURES --enable-zlib --enable-indev=lavfi --enable-protocol=file,pipe \
+      --enable-demuxer=concat,image2,matroska,mov,wav,w64,pcm_s16le,pcm_s24le,pcm_f32le \
+      --enable-muxer=image2,mp4,ipod,matroska,webm,wav,pcm_s16le,pcm_s24le,pcm_f32le,null \
+      --enable-parser=png,mpeg4video,h264,hevc,vp8,vp9,av1,opus,aac \
+      --enable-decoder=png,mpeg4,wrapped_avframe,rawvideo,pcm_s16le,pcm_s24le,pcm_f32le,opus,aac,h264,vp8,vp9 \
+      --enable-encoder=png,pcm_s16le,pcm_s24le,pcm_f32le,aac \
       --enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb,vp9_superframe,vp9_superframe_split \
-      --enable-filter=adelay,aformat,amix,anull,apad,aresample,asetpts,asetrate,atrim,loudnorm
+      --enable-filter=adelay,afade,aformat,amix,anull,anullsrc,apad,aresample,asetpts,asetrate,atrim,highpass,loudnorm,volume \
+      --enable-filter=color,crop,format,fps,null,overlay,pad,scale,setpts,setsar,tile
     make -j"$JOBS" >/dev/null
     strip ffmpeg ffprobe
     cp ffmpeg ffprobe "$OUT/"

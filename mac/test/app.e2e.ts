@@ -55,11 +55,11 @@ test('the app starts a studio that works, using only what is inside the app, and
   await page.getByLabel('Your name').fill('Holly Host');
   await page.getByLabel('Email').fill('holly@example.com');
   await page.getByLabel('Password').fill('a long test password');
-  await page.getByRole('button', { name: 'Create the studio' }).click();
-  await page.getByLabel('New session').fill('From the app');
+  await page.getByRole('button', { name: 'Create your account' }).click();
+  await page.getByLabel('Name your next session').fill('From the app');
   await page.getByRole('button', { name: 'Create session' }).click();
   await page.getByRole('link', { name: 'Go to the studio' }).click();
-  await expect(page.getByText('We can hear you.')).toBeVisible();
+  await expect(page.getByText('Your microphone is working.')).toBeVisible();
   await page.getByRole('button', { name: 'Enter the studio' }).click();
   await page.getByRole('button', { name: 'Start recording' }).click();
   await expect(page.locator('.rec')).toBeVisible();

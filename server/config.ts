@@ -22,6 +22,8 @@ export interface Config {
   maxTrackBytes: number;
   minFreeBytes: number;
   setupToken: string;
+  /** Whether AI tools may be connected, over MCP. Off unless whoever installs the studio turns it on. */
+  aiTools: boolean;
 }
 
 const list = (v: string | undefined) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -66,5 +68,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxTrackBytes: num(env, 'MAX_TRACK_GB', 80) * 1e9,
     minFreeBytes: num(env, 'MIN_FREE_GB', 5) * 1e9,
     setupToken: env.SETUP_TOKEN ?? '',
+    aiTools: env.AI_TOOLS === 'true',
   };
 }

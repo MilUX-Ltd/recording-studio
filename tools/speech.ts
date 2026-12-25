@@ -1,7 +1,7 @@
 // Turns each voice into timed words. Used by the server as soon as a recording is ready, and by tools/studio.ts.
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export interface SpeechChoice { model?: string | undefined; server?: string | undefined; language: string }
@@ -9,6 +9,10 @@ export interface SpeechChoice { model?: string | undefined; server?: string | un
 export function run(cmd: string, args: string[]): Promise<Buffer> {
   return new Promise((done, reject) => {
     const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    // Transcripts and episodes can wait. A recording that is arriving cannot.
+    try {
+      if (child.pid) setPriority(child.pid, 10);
+    } catch { /* It ran and finished already, or the system does not allow it. */ }
     const out: Buffer[] = [];
     let err = '';
     child.stdout.on('data', (d: Buffer) => out.push(d));

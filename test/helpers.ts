@@ -7,6 +7,8 @@ import { buildApp } from '../server/app.ts';
 import { loadConfig } from '../server/config.ts';
 
 export const ORIGIN = 'http://localhost:3000';
+/** What a guest agrees to when the host has not written their own. */
+export const WORDS = 'I agree that Holly Host may record my video, my voice and any screen I share.';
 export const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 export async function studio(env: Record<string, string> = {}) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { RateLimit, signPack, turnCredentials, verifyPack } from '../server/auth.ts';
 import { loadConfig } from '../server/config.ts';
-import { type TestStudio, bearer, sha, studio } from './helpers.ts';
+import { WORDS, type TestStudio, bearer, sha, studio } from './helpers.ts';
 
 let s: TestStudio;
 before(async () => {
@@ -42,9 +42,9 @@ test('one host cannot see another host’s session', async () => {
 
 test('a guest joins by link, must consent, and loses the link when it is replaced', async () => {
   const { id, guestToken } = await s.newSession('Chat');
-  assert.deepEqual((await s.call('GET', `/api/join/${guestToken}`, undefined, { cookie: '' })).json(), { sessionId: id, title: 'Chat', hostName: 'Holly Host' });
-  assert.equal((await s.call('POST', `/api/join/${guestToken}`, { name: 'Gus', consent: false })).status, 400);
-  const { token } = (await s.call('POST', `/api/join/${guestToken}`, { name: 'Gus', consent: true })).json();
+  assert.deepEqual((await s.call('GET', `/api/join/${guestToken}`, undefined, { cookie: '' })).json(), { sessionId: id, title: 'Chat', hostName: 'Holly Host', consent: WORDS });
+  assert.equal((await s.call('POST', `/api/join/${guestToken}`, { name: 'Gus', consent: false, wording: WORDS })).status, 400);
+  const { token } = (await s.call('POST', `/api/join/${guestToken}`, { name: 'Gus', consent: true, wording: WORDS })).json();
   assert.equal((await s.call('GET', '/api/studio/me', undefined, bearer(token))).json().role, 'guest');
   assert.ok(s.db.get<{ consent_at: number }>("SELECT consent_at FROM participants WHERE name = 'Gus'")!.consent_at > 0);
   await s.call('POST', `/api/sessions/${id}/guest-link`);
@@ -53,9 +53,26 @@ test('a guest joins by link, must consent, and loses the link when it is replace
   assert.equal((await s.call('GET', '/api/studio/me', undefined, bearer(token))).status, 200);
 });
 
+test('a host can write what guests agree to, and the words each guest saw are kept', async () => {
+  const { id, guestToken } = await s.newSession('Interview');
+  const consent = 'I agree to take part in this interview.\nIt will be deleted after 30 days.';
+  await s.call('PATCH', `/api/sessions/${id}`, { consent });
+  assert.equal((await s.call('GET', `/api/join/${guestToken}`)).json().consent, consent);
+  assert.equal((await s.call('POST', `/api/join/${guestToken}`, { name: 'Gus', consent: true, wording: WORDS })).status, 409, 'nobody agrees to words they did not see');
+  assert.equal((await s.call('POST', `/api/join/${guestToken}`, { name: 'Gus', consent: true, wording: consent })).status, 200);
+  await s.call('PATCH', `/api/sessions/${id}`, { consent: 'Something else' });
+  const view = (await s.call('GET', `/api/sessions/${id}`)).json();
+  assert.equal(view.title, 'Interview');
+  assert.equal(view.agreed[0].wording, consent);
+  const next = await s.newSession('Second interview');
+  assert.equal((await s.call('GET', `/api/join/${next.guestToken}`)).json().consent, 'Something else');
+  await s.call('PATCH', `/api/sessions/${next.id}`, { consent: '' });
+  assert.equal((await s.call('GET', `/api/join/${next.guestToken}`)).json().consent, WORDS);
+});
+
 test('a guest’s token opens nothing that belongs to the host or to another guest', async () => {
   const { id, guestToken } = await s.newSession();
-  const join = async (name: string) => (await s.call('POST', `/api/join/${guestToken}`, { name, consent: true })).json().token as string;
+  const join = async (name: string) => (await s.call('POST', `/api/join/${guestToken}`, { name, consent: true, wording: WORDS })).json().token as string;
   const [gus, gail] = [await join('Gus'), await join('Gail')];
   assert.equal((await s.call('GET', `/api/sessions/${id}`, undefined, { ...bearer(gus), cookie: '' })).status, 401);
   s.db.run("INSERT INTO takes (id, session_id, number, started_at) VALUES ('takeA', ?, 1, ?)", id, Date.now());
@@ -71,13 +88,13 @@ test('a guest’s token opens nothing that belongs to the host or to another gue
   assert.equal((await put(gus)).status, 200, 'sending the same piece twice is harmless');
   assert.equal((await put(gus, Buffer.from('xyz'), sha(Buffer.from('xyz')))).status, 409);
   const other = await s.newSession();
-  const outsider = (await s.call('POST', `/api/join/${other.guestToken}`, { name: 'O', consent: true })).json().token;
+  const outsider = (await s.call('POST', `/api/join/${other.guestToken}`, { name: 'O', consent: true, wording: WORDS })).json().token;
   assert.equal((await s.call('PUT', '/api/studio/tracks/trackBBBB', meta, bearer(outsider))).status, 404);
 });
 
 test('a track may not start hours outside its take', async () => {
   const { id, guestToken } = await s.newSession();
-  const { token } = (await s.call('POST', `/api/join/${guestToken}`, { name: 'G', consent: true })).json();
+  const { token } = (await s.call('POST', `/api/join/${guestToken}`, { name: 'G', consent: true, wording: WORDS })).json();
   s.db.run("INSERT INTO takes (id, session_id, number, started_at) VALUES ('takeC', ?, 1, ?)", id, Date.now());
   const meta = { takeId: 'takeC', kind: 'mic', mime: 'audio/pcm', startedAt: Date.now() - 86_400_000 };
   assert.equal((await s.call('PUT', '/api/studio/tracks/trackCCCC', meta, bearer(token))).status, 400);

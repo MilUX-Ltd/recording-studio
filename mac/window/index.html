@@ -38,13 +38,14 @@
     </div>
     <details class="more" data-for="reach=temporary,own">
       <summary>If a guest cannot see or hear you</summary>
-      <p class="hint">Some office networks block direct calls. Cloudflare can pass the call on instead. It cannot see or hear it. The guide explains how to get these.</p>
+      <p class="hint">Some office networks block direct calls. Cloudflare can pass the call on instead, still encrypted. The guide explains how to get these.</p>
       <label>Relay key ID<input name="relayKeyId" autocomplete="off" spellcheck="false"></label>
       <label>Relay token<input name="relayToken" type="password" autocomplete="off"></label>
     </details>
   </fieldset>
   <fieldset>
     <legend>Do you want a transcript of each recording?</legend>
+    <p class="hint">You need one to edit with an AI assistant.</p>
     <label class="choice"><input type="radio" name="speech" value="none"> <span><b>No</b></span></label>
     <label class="choice"><input type="radio" name="speech" value="here"> <span><b>Yes, made on this Mac</b><small>Private and free. Needs a download of about 570 MB, once.</small></span></label>
     <div class="more" data-for="speech=here">
@@ -59,6 +60,10 @@
     <label class="more" data-for="speech=here,server">Language spoken<select name="language">
       <option value="en">English</option><option value="cy">Welsh</option><option value="fr">French</option><option value="de">German</option><option value="es">Spanish</option><option value="it">Italian</option><option value="nl">Dutch</option><option value="pl">Polish</option><option value="pt">Portuguese</option><option value="auto">Detect it</option>
     </select></label>
+  </fieldset>
+  <fieldset>
+    <legend>Do you want to use the studio from an AI assistant?</legend>
+    <label class="choice"><input type="checkbox" name="aiTools"> <span><b>Let AI tools connect</b><small>Set up sessions, record and edit by chatting with Claude, ChatGPT or another assistant. You approve each one in the studio. Without this, the studio works fully on its own.</small></span></label>
   </fieldset>
 </form>
 <script type="module" src="window.js"></script>

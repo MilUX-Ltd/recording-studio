@@ -27,7 +27,7 @@ test('a server that dies in the middle of a recording costs none of it', async (
     return context.newPage();
   };
   const enter = async (p: Page) => {
-    await expect(p.getByText('We can hear you.')).toBeVisible();
+    await expect(p.getByText('Your microphone is working.')).toBeVisible();
     await p.getByRole('button', { name: 'Enter the studio' }).click();
   };
   const host = await open();
@@ -36,8 +36,8 @@ test('a server that dies in the middle of a recording costs none of it', async (
   await host.getByLabel('Your name').fill('Holly Host');
   await host.getByLabel('Email').fill('holly@example.com');
   await host.getByLabel('Password').fill('a long test password');
-  await host.getByRole('button', { name: 'Create the studio' }).click();
-  await host.getByLabel('New session').fill('Restart');
+  await host.getByRole('button', { name: 'Create your account' }).click();
+  await host.getByLabel('Name your next session').fill('Restart');
   await host.getByRole('button', { name: 'Create session' }).click();
   const invite = await host.getByLabel('Invitation link').inputValue();
   const url = host.url();
@@ -65,10 +65,10 @@ test('a server that dies in the middle of a recording costs none of it', async (
   await host.waitForTimeout(2000);
   const lasted = (Date.now() - began) / 1000;
   await host.getByRole('button', { name: 'Stop recording' }).click();
-  await expect(guest.getByText('Your recording is safely uploaded.')).toBeVisible();
+  await expect(guest.getByText('Your recording is uploaded.')).toBeVisible();
 
   await host.goto(url);
-  await expect(host.getByRole('button', { name: 'Edit with Claude' })).toBeVisible({ timeout: 60_000 });
+  await expect(host.getByRole('button', { name: 'Get an editing link' })).toBeVisible({ timeout: 60_000 });
   const files = execFileSync('find', [data, '-path', '*/pack/*', '(', '-name', '*-mic-*', '-o', '-name', '*-camera-*', ')']).toString().trim().split('\n');
   expect(files).toHaveLength(4);
   for (const f of files) {

@@ -18,18 +18,17 @@ const complaints: string[] = [];
 const watch = (p: Page, who: string) => {
   p.on('pageerror', (e) => complaints.push(`${who}: ${e.message}`));
   p.on('console', (m) => ['error', 'warning'].includes(m.type()) && complaints.push(`${who}: ${m.text()}`));
-  p.on('dialog', (d) => void d.accept());
 };
 
 async function newSession(title: string) {
   await page.goto('/');
-  await page.getByLabel('New session').fill(title);
+  await page.getByLabel('Name your next session').fill(title);
   await page.getByRole('button', { name: 'Create session' }).click();
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
   return { url: page.url(), invite: await page.getByLabel('Invitation link').inputValue() };
 }
 async function enter(p: Page) {
-  await expect(p.getByText('We can hear you.')).toBeVisible();
+  await expect(p.getByText('Your microphone is working.')).toBeVisible();
   await p.getByRole('button', { name: 'Enter the studio' }).click();
 }
 async function join_(browser: Browser, invite: string, name: string, quality = '720') {
@@ -51,8 +50,8 @@ const playing = (p: Page) => p.evaluate(() =>
   [...document.querySelectorAll<HTMLVideoElement>('[data-testid=peer] video')].filter((v) => v.videoWidth > 0 && v.currentTime > 0).length);
 async function packOf(url: string, name: string) {
   await page.goto(url);
-  await expect(page.getByRole('button', { name: 'Edit with Claude' })).toBeVisible({ timeout: 60_000 });
-  await page.getByRole('button', { name: 'Edit with Claude' }).click();
+  await expect(page.getByRole('button', { name: 'Get an editing link' })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Get an editing link' }).click();
   const link = /http\S+\/pack\/\S+/.exec(await page.locator('.handoff pre').innerText())![0];
   const dir = await pull(link, join(work, name), () => {});
   return { dir, manifest: JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as Manifest & { video: { alignedBy: string }[] } };
@@ -79,8 +78,8 @@ test('the first person sets up the studio', async () => {
   await page.getByLabel('Your name').fill('Holly Host');
   await page.getByLabel('Email').fill('holly@example.com');
   await page.getByLabel('Password').fill('a long test password');
-  await page.getByRole('button', { name: 'Create the studio' }).click();
-  await expect(page.getByText('Nothing here yet.')).toBeVisible();
+  await page.getByRole('button', { name: 'Create your account' }).click();
+  await expect(page.getByText('No sessions yet.')).toBeVisible();
   await shot(page, 'sessions-empty');
 });
 
@@ -103,18 +102,20 @@ test('a host and two guests record together, and the pack renders', async ({ bro
   await page.getByLabel('Note for this moment').fill('Good answer');
   await page.getByRole('button', { name: 'Mark this moment' }).click();
   await expect(page.getByText(/Marked “Good answer”/)).toBeVisible();
+  await expect(page.getByText('Recorded safely')).toHaveCount(2);
+  await expect(page.getByText('Pause the conversation')).toBeHidden();
   await shot(page, 'studio-recording');
   await shot(gus, 'studio-guest');
   await page.waitForTimeout(4000);
   await page.getByRole('button', { name: 'Stop recording' }).click();
   for (const p of [gus, gail]) {
-    await expect(p.getByText('Your recording is safely uploaded.')).toBeVisible({ timeout: 60_000 });
+    await expect(p.getByText('Your recording is uploaded.')).toBeVisible({ timeout: 60_000 });
     await p.getByRole('button', { name: 'Leave' }).click();
-    await expect(p.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 60_000 });
+    await expect(p.getByText('Everything you recorded is uploaded.')).toBeVisible({ timeout: 60_000 });
     await p.context().close();
   }
   await page.getByRole('button', { name: 'Leave' }).click();
-  await expect(page.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('Everything you recorded is uploaded.')).toBeVisible({ timeout: 60_000 });
 
   const { dir, manifest } = await packOf(url, 'three');
   await shot(page, 'session-ready');
@@ -152,7 +153,7 @@ test('a guest who loses the connection and then the tab loses no recording', asy
   await context.setOffline(false);
   await page.getByRole('button', { name: 'Stop recording' }).click();
   await page.getByRole('button', { name: 'Leave' }).click();
-  await expect(page.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('Everything you recorded is uploaded.')).toBeVisible({ timeout: 60_000 });
 
   gus = await context.newPage();
   watch(gus, 'gus again');
@@ -163,6 +164,47 @@ test('a guest who loses the connection and then the tab loses no recording', asy
   const video = manifest.video.find((v) => v.participant === 'gus')!;
   expect(video.duration).toBeGreaterThan(6);
   await context.close();
+});
+
+test('the host is told to pause when a recording is at risk, and when it is safe again', async ({ browser }) => {
+  const { url, invite } = await newSession('At risk');
+  await page.getByRole('link', { name: 'Go to the studio' }).click();
+  await enter(page);
+  const gus = await join_(browser, invite, 'Gus');
+  await gus.addInitScript(() => {
+    const make = AudioContext.prototype.createMediaStreamSource;
+    AudioContext.prototype.createMediaStreamSource = function (stream) {
+      return ((window as unknown as { mic: AudioNode }).mic = make.call(this, stream));
+    };
+  });
+  await expect(gus.getByText('Your microphone is working.')).toBeVisible();
+  await gus.reload();
+  await enter(gus);
+  await expect.poll(() => playing(page)).toBe(1);
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await expect(page.getByText('Recorded safely')).toBeVisible();
+
+  // The microphone goes quiet, as a headset does when its own mute button is pressed.
+  await gus.evaluate(() => (window as unknown as { mic: AudioNode }).mic.disconnect());
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Pause the conversation', { timeout: 25_000 });
+  await expect(alert).toContainText(/Gus’s (microphone|computer)/);
+  await expect(page.getByText('Recording at risk')).toBeVisible();
+  await shot(page, 'studio-at-risk');
+
+  // They reload, which is what the message asks for.
+  await gus.reload();
+  await expect(alert).toContainText('Gus closed the studio');
+  await enter(gus);
+  await expect(alert).toBeHidden({ timeout: 20_000 });
+  await expect(page.getByText('Recorded safely')).toBeVisible();
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await expect(gus.getByText('Your recording is uploaded.')).toBeVisible({ timeout: 60_000 });
+  await gus.context().close();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await expect(page.getByText('Everything you recorded is uploaded.')).toBeVisible({ timeout: 60_000 });
+  const { manifest } = await packOf(url, 'risk');
+  expect(manifest.markers.map((m) => m.label)).toEqual(expect.arrayContaining([expect.stringMatching(/^Problem: .*Gus/), 'Gus is being recorded again']));
 });
 
 test('a shared screen is recorded as its own track, and a muted guest stays silent', async ({ browser }) => {
@@ -207,7 +249,7 @@ test('a shared screen is recorded as its own track, and a muted guest stays sile
   await page.waitForTimeout(1000);
   await page.getByRole('button', { name: 'Stop recording' }).click();
   await page.getByRole('button', { name: 'Leave' }).click();
-  await expect(page.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('Everything you recorded is uploaded.')).toBeVisible({ timeout: 60_000 });
   const { dir, manifest } = await packOf(url, 'screen');
   expect(manifest.video.filter((v) => v.kind === 'screen')).toHaveLength(1);
   const loudest = (id: string) => Number(/max_volume: (-?[\d.]+)/.exec(spawnSync('ffmpeg',
@@ -225,11 +267,13 @@ test('a removed guest is out, and a replaced link stops working', async ({ brows
   await page.getByRole('link', { name: 'Go to the studio' }).click();
   await enter(page);
   await page.getByRole('button', { name: 'Remove' }).click();
-  await expect(gus.getByText('You are no longer in this session.')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(gus.getByText('Your host has ended this session or removed you from it.')).toBeVisible();
   await gus.context().close();
   await page.getByRole('button', { name: 'Leave' }).click();
   await page.goto(url);
   await page.getByRole('button', { name: 'Replace the link' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace it' }).click();
   await expect(page.getByLabel('Invitation link')).not.toHaveValue(invite);
 });
 
@@ -244,7 +288,7 @@ test('a 4K camera is recorded in 4K', async ({ browser }) => {
   await page.waitForTimeout(8000);
   await page.getByRole('button', { name: 'Stop recording' }).click();
   await gus.getByRole('button', { name: 'Leave' }).click();
-  await expect(gus.getByText('Everything you recorded has been uploaded.')).toBeVisible({ timeout: 90_000 });
+  await expect(gus.getByText('Everything you recorded is uploaded.')).toBeVisible({ timeout: 90_000 });
   await gus.context().close();
   await page.getByRole('button', { name: 'Leave' }).click();
   const { manifest } = await packOf(url, 'big');
@@ -269,7 +313,7 @@ test('no page has an accessibility fault that a checker can find', async ({ brow
     expect(faults, name).toEqual([]);
   };
   await p.goto('/');
-  await expect(p.getByLabel('New session')).toBeVisible();
+  await expect(p.getByLabel('Name your next session')).toBeVisible();
   await check('sessions');
   await p.goto(url);
   await expect(p.getByLabel('Invitation link')).toBeVisible();
@@ -279,7 +323,7 @@ test('no page has an accessibility fault that a checker can find', async ({ brow
   await check('join');
   await p.getByLabel(/I agree/).check();
   await p.getByRole('button', { name: 'Continue' }).click();
-  await expect(p.getByText('We can hear you.')).toBeVisible();
+  await expect(p.getByText('Your microphone is working.')).toBeVisible();
   await check('green room');
   await p.getByRole('button', { name: 'Enter the studio' }).click();
   await expect(p.getByText('Not recording')).toBeVisible();

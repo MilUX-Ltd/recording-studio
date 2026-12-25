@@ -5,12 +5,13 @@ import { uploader } from './uploader.ts';
 const CHUNK_MS = 2000;
 
 export interface Who { participantId: string; token: string; takeId: string; person: string }
-export interface Recording { stop(): Promise<void> }
+export interface Recording { kind: LocalTrack['kind']; stop(): Promise<void>; /** When this computer last stored a piece. */ savedAt(): number; /** When the recorded sound was last anything but silence. */ heardAt?(): number }
 
 const newTrackId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 class TrackWriter {
   private seq = 0;
+  savedAt = performance.now();
   private tail: Promise<unknown>;
   readonly track: LocalTrack;
   private readonly onError: (m: string) => void;
@@ -21,14 +22,17 @@ class TrackWriter {
     this.tail.catch(() => this.failed());
   }
   private failed() {
-    this.onError('This computer is not saving the recording. Check that it has free disk space, then stop and start again.');
+    this.onError('Your computer cannot save the recording. It may be out of disk space. Tell your host, free some space, then ask them to stop and start again.');
   }
   write(blob: Blob) {
     if (!blob.size) return;
     const seq = this.seq++;
     this.tail = this.tail
       .then(() => store.addChunk({ trackId: this.track.id, seq, blob }))
-      .then(() => uploader.add(this.track.id, seq, blob.size));
+      .then(() => {
+        this.savedAt = performance.now();
+        uploader.add(this.track.id, seq, blob.size);
+      });
     this.tail.catch(() => this.failed());
   }
   async close() {
@@ -55,12 +59,13 @@ export function recordVideo(
   const stopped = new Promise<void>((resolve) => {
     rec.onstop = () => resolve();
     rec.onerror = () => {
-      onError(kind === 'camera' ? 'Your camera stopped recording. Your sound is still being recorded.' : 'The screen recording stopped.');
+      onError(kind === 'camera' ? 'Your camera stopped recording. Your sound is still being recorded. Tell your host.' : 'Your screen stopped recording. Share it again to carry on.');
       resolve();
     };
   }).then(() => writer.close());
   rec.start(CHUNK_MS);
   return {
+    kind, savedAt: () => writer.savedAt,
     stop: () => {
       if (rec.state !== 'inactive') rec.stop();
       return stopped;
@@ -81,6 +86,7 @@ export async function recordMic(
   let total = 0;
   let parts: Uint8Array<ArrayBuffer>[] = [];
   let held = 0;
+  let heardAt = performance.now();
   const flush = () => {
     writer.write(new Blob(parts));
     parts = [];
@@ -92,6 +98,7 @@ export async function recordMic(
     const { samples, last } = e.data;
     total += samples.length;
     held += samples.length;
+    if (samples.some((v) => Math.abs(v) > 1e-5)) heardAt = performance.now();
     parts.push(toS24(samples));
     if (held >= (rate * CHUNK_MS) / 1000 || last) {
       if (!last) writer.track.marks.push([total, serverNow()]);
@@ -101,6 +108,7 @@ export async function recordMic(
   };
   tap.source.connect(node);
   return {
+    kind: 'mic', savedAt: () => writer.savedAt, heardAt: () => heardAt,
     stop: async () => {
       node.port.postMessage('stop');
       // If the audio thread has died it will never answer; keep what we have.

@@ -11,6 +11,8 @@ export interface Settings {
   speechServer: string;
   speechModel: string;
   language: string;
+  /** Whether AI tools may connect, over MCP. */
+  aiTools: boolean;
 }
 /** Kept in the Mac's keychain, never in the settings file. */
 export interface Secrets { tunnelToken: string; relayToken: string; speechKey: string; setupCode: string }
@@ -24,7 +26,7 @@ export const MODEL = {
 
 export const defaults = (movies: string): Settings => ({
   reach: 'here', address: '', recordings: join(movies, 'Recording Studio'), relayKeyId: '',
-  speech: 'none', speechServer: '', speechModel: '', language: 'en',
+  speech: 'none', speechServer: '', speechModel: '', language: 'en', aiTools: false,
 });
 
 /** Tidies what was typed. "studio.example.com/" and "https://studio.example.com" mean the same thing. */
@@ -56,7 +58,7 @@ export function environment(s: Settings, k: Secrets, at: { data: string; publicU
   const outside = s.reach !== 'here';
   return {
     PORT: String(PORT), HOST: '127.0.0.1', PUBLIC_URL: at.publicUrl, DATA_DIR: at.data, RECORDINGS_DIR: s.recordings, SETUP_TOKEN: k.setupCode,
-    TRUST_PROXY: String(outside),
+    TRUST_PROXY: String(outside), AI_TOOLS: String(s.aiTools),
     ...(outside && { STUN_URLS: 'stun:stun.cloudflare.com:3478' }),
     ...(outside && s.relayKeyId && k.relayToken && { CLOUDFLARE_TURN_KEY_ID: s.relayKeyId, CLOUDFLARE_TURN_TOKEN: k.relayToken }),
     ...(s.speech === 'here' && at.model && { SPEECH_MODEL: at.model, SPEECH_LANGUAGE: s.language }),

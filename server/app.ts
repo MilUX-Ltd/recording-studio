@@ -9,7 +9,10 @@ import {
   RateLimit, checkPassword, hashPassword, hashToken, newId, newToken, safeEqual, signPack, verifyPack,
 } from './auth.ts';
 import type { Config } from './config.ts';
+import { Edits } from './edits.ts';
 import { Ice } from './ice.ts';
+import { addMcp } from './mcp.ts';
+import { addOAuth } from './oauth.ts';
 import { Db, type HostRow, type MarkerRow, type ParticipantRow, type SessionRow, type TakeRow, type TrackRow } from './db.ts';
 import { PackBuilder, type Probe } from './pack.ts';
 import { Storage, sha256 } from './storage.ts';
@@ -62,6 +65,8 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   const packs = new PackBuilder(db, storage, config.speech, (id) => studio.changed(id), log);
   const ice = new Ice(config, log);
   const studio = new Studio(app.server, db, config, { onStop: (id) => packs.schedule(id), canRecord, ice: (id) => ice.for(id) });
+
+  const edits = new Edits(db, storage, (id) => studio.changed(id), log);
 
   const wsUrl = config.publicUrl.replace(/^http/, 'ws');
   const csp = [
@@ -128,14 +133,14 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   app.get('/healthz', async () => ({ ok: true }));
   app.get('/api/status', async (req) => {
     const host = hostOf(req);
-    return { version: VERSION, needsSetup: needsSetup(), host: host ? { name: host.name, email: host.email } : null };
+    return { version: VERSION, aiTools: config.aiTools, needsSetup: needsSetup(), host: host ? { name: host.name, email: host.email } : null };
   });
 
   app.post<{ Body: { token: string; name: string; email: string; password: string } }>('/api/setup',
     { schema: body({ token: str(200), name: str(80), email: str(200, 3), password: str(200, 12) }) }, async (req, reply) => {
       if (!loginLimit.allow(`setup:${req.ip}`)) fail(429, 'Too many attempts. Wait 15 minutes and try again.');
       if (!needsSetup()) fail(409, 'This studio is already set up. Sign in instead.');
-      if (!safeEqual(req.body.token, setupToken)) fail(403, 'That setup code is not right. It is printed in the server log.');
+      if (!safeEqual(req.body.token, setupToken)) fail(403, 'That setup code is not right. Use the latest one in the server’s log.');
       const hash = await hashPassword(req.body.password);
       const id = newId();
       db.tx(() => {
@@ -179,18 +184,26 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   });
   app.post<{ Body: { title: string } }>('/api/sessions', { schema: body({ title: str(120) }) }, async (req) => {
     const host = requireHost(req);
-    const id = newId();
-    db.run('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)', id, host.id, req.body.title.trim() || 'Untitled', newToken(), Date.now());
-    return { id };
+    return { id: createSession(host.id, req.body.title) };
   });
+  function createSession(hostId: string, title: string) {
+    const id = newId();
+    // Someone who has written their own consent wording will want it next time too.
+    const last = db.get<SessionRow>('SELECT * FROM sessions WHERE host_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', hostId);
+    db.run('INSERT INTO sessions (id, host_id, title, guest_token, created_at, consent) VALUES (?, ?, ?, ?, ?, ?)',
+      id, hostId, title.trim() || 'Untitled', newToken(), Date.now(), last?.consent ?? null);
+    return id;
+  }
   app.get<{ Params: { id: string } }>('/api/sessions/:id', async (req) => {
     const s = ownSession(req, req.params.id);
     const takes = db.all<TakeRow>('SELECT * FROM takes WHERE session_id = ? ORDER BY number DESC', s.id);
     return {
-      id: s.id, title: s.title, createdAt: s.created_at, guestUrl: guestUrl(s),
+      id: s.id, title: s.title, createdAt: s.created_at, guestUrl: guestUrl(s), consent: consentTo(s, requireHost(req).name),
+      agreed: db.all('SELECT name, consent_at AS at, consent AS wording FROM participants WHERE session_id = ? AND consent IS NOT NULL ORDER BY created_at', s.id),
       takes: await Promise.all(takes.map(async (t) => ({
         id: t.id, number: t.number, startedAt: t.started_at, stoppedAt: t.stopped_at, packStatus: t.pack_status, packError: t.pack_error,
         transcriptStatus: t.transcript_status, transcriptError: t.transcript_error,
+        renderStatus: t.render_status, renderError: t.render_error, renderProgress: edits.progressOf(t.id), episodes: await edits.episodes(t),
         files: t.pack_status === 'ready' ? await packFiles(storage.packDir(s.id, t.id)) : [],
         markers: db.all<MarkerRow>('SELECT * FROM markers WHERE take_id = ? ORDER BY at', t.id).map((m) => ({ at: m.at - t.started_at, label: m.label })),
         tracks: db.all<TrackRow & { person: string }>(
@@ -208,9 +221,10 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
       }))),
     };
   });
-  app.patch<{ Params: { id: string }; Body: { title: string } }>('/api/sessions/:id', { schema: body({ title: str(120) }) }, async (req) => {
+  app.patch<{ Params: { id: string }; Body: { title?: string; consent?: string } }>('/api/sessions/:id', { schema: body({ title: str(120), consent: str(2000, 0) }, []) }, async (req) => {
     const s = ownSession(req, req.params.id);
-    db.run('UPDATE sessions SET title = ? WHERE id = ?', req.body.title.trim() || s.title, s.id);
+    db.run('UPDATE sessions SET title = ?, consent = ? WHERE id = ?', req.body.title?.trim() || s.title,
+      req.body.consent === undefined ? s.consent : req.body.consent.trim() || null, s.id);
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req) => {
@@ -228,10 +242,12 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
 
   // ---- Entering the studio ----
 
-  const enter = (sessionId: string, role: 'host' | 'guest', name: string, consentAt: number | null) => {
+  /** What a guest agrees to, unless the host has written their own. */
+  const consentTo = (s: SessionRow, hostName: string) => s.consent ?? `I agree that ${hostName} may record my video, my voice and any screen I share.`;
+  const enter = (sessionId: string, role: 'host' | 'guest', name: string, consent: string | null) => {
     const token = newToken();
-    db.run('INSERT INTO participants (id, session_id, role, name, token_hash, consent_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      newId(), sessionId, role, name, hashToken(token), consentAt, Date.now());
+    db.run('INSERT INTO participants (id, session_id, role, name, token_hash, consent_at, created_at, consent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      newId(), sessionId, role, name, hashToken(token), consent && Date.now(), Date.now(), consent);
     return { token };
   };
   app.post<{ Params: { id: string } }>('/api/sessions/:id/enter', async (req) => {
@@ -246,15 +262,16 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   };
   app.get<{ Params: { token: string } }>('/api/join/:token', async (req) => {
     const s = invited(req, req.params.token);
-    return { sessionId: s.id, title: s.title, hostName: s.host_name };
+    return { sessionId: s.id, title: s.title, hostName: s.host_name, consent: consentTo(s, s.host_name) };
   });
-  app.post<{ Params: { token: string }; Body: { name: string; consent: boolean } }>('/api/join/:token',
-    { schema: body({ name: str(60), consent: { type: 'boolean' } }) }, async (req) => {
+  app.post<{ Params: { token: string }; Body: { name: string; consent: boolean; wording: string } }>('/api/join/:token',
+    { schema: body({ name: str(60), consent: { type: 'boolean' }, wording: str(2200) }) }, async (req) => {
       const s = invited(req, req.params.token);
       if (!req.body.consent) fail(400, 'You need to agree to be recorded before you can join.');
       const name = req.body.name.trim();
       if (!name) fail(400, 'Enter your name.');
-      return enter(s.id, 'guest', name, Date.now());
+      if (req.body.wording !== consentTo(s, s.host_name)) fail(409, 'What you are asked to agree to has just changed. Open the invitation again to read it.');
+      return enter(s.id, 'guest', name, req.body.wording);
     });
   app.get('/api/studio/me', async (req) => {
     const who = requireParticipant(req);
@@ -419,6 +436,12 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     reply.header('content-disposition', `attachment; filename="recording-take-${take.number}.tar"`);
     return reply.type('application/x-tar').send(child.stdout);
   });
+  app.get<{ Params: { id: string; name: string } }>('/api/takes/:id/episodes/:name', async (req, reply) => {
+    const take = ownTake(req, req.params.id);
+    if (!(await edits.episodes(take)).some((e) => e.name === req.params.name)) return fail(404, 'That file does not exist.');
+    reply.header('cache-control', 'private, no-store');
+    return reply.sendFile(req.params.name, edits.dir(take));
+  });
   const linkedTake = (token: string) => {
     const id = verifyPack(packSecret, token);
     const take = id ? db.get<TakeRow>('SELECT * FROM takes WHERE id = ?', id) : undefined;
@@ -432,6 +455,13 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   app.get<{ Params: { token: string; '*': string } }>('/pack/:token/*', async (req, reply) =>
     sendPackFile(reply, linkedTake(req.params.token), req.params['*']));
 
+  // ---- AI tools ----
+
+  if (config.aiTools) {
+    const whoIs = addOAuth(app, { db, config, requireHost, fail });
+    addMcp(app, { db, studio, storage, edits, version: VERSION, link: (path) => config.publicUrl + path, guestUrl, createSession, whoIs, origins: config.origins });
+  }
+
   // ---- The web app ----
 
   const webDir = opts.webDir ?? join(import.meta.dirname, '../web/dist');
@@ -439,7 +469,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   await app.register(fastifyStatic, { root: built ? webDir : import.meta.dirname, serve: built, wildcard: true, index: false });
   app.get('/', async (_req, reply) => built ? reply.sendFile('index.html') : fail(503, 'The web app is not built. Run: npm run build'));
   app.setNotFoundHandler((req, reply) => {
-    if (built && req.method === 'GET' && !/^\/(api|pack|assets)\//.test(req.url)) return reply.sendFile('index.html');
+    if (built && req.method === 'GET' && !/^\/(api|pack|assets|mcp|oauth|\.well-known)\//.test(req.url)) return reply.sendFile('index.html');
     return reply.code(404).send({ error: 'Not found.' });
   });
 
@@ -447,6 +477,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     studio.close();
     ice.close();
     await packs.idle();
+    await edits.idle();
     db.close();
   });
   if (atHand) packs.resume();
@@ -460,6 +491,6 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     returned.unref();
     app.addHook('onClose', async () => clearInterval(returned));
   }
-  const isBusy = () => studio.isBusy() || Boolean(db.get("SELECT 1 FROM takes WHERE pack_status = 'building'"));
-  return { app, db, packs, isBusy, setupToken: needsSetup() ? setupToken : null };
+  const isBusy = () => studio.isBusy() || Boolean(db.get("SELECT 1 FROM takes WHERE pack_status = 'building' OR render_status = 'working'"));
+  return { app, db, packs, edits, isBusy, setupToken: needsSetup() ? setupToken : null };
 }

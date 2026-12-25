@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact';
+import { type ComponentChildren, render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { size } from './api.ts';
 import { store } from './store.ts';
@@ -20,6 +20,27 @@ export function Link(props: { to: string; class?: string; children: ComponentChi
 }
 
 export const Problem = ({ children }: { children: ComponentChildren }) => (children ? <p class="problem" role="alert">{children}</p> : null);
+
+/** Asks before something that cannot be taken back, with buttons that say what they do. */
+export function ask(question: string, detail: string, yes: string, no: string): Promise<boolean> {
+  return new Promise((done) => {
+    const at = document.body.appendChild(document.createElement('div'));
+    const close = (answer: boolean) => {
+      render(null, at);
+      at.remove();
+      done(answer);
+    };
+    render(
+      <dialog ref={(el) => { if (el && !el.open) el.showModal(); }} aria-labelledby="ask" onCancel={(e) => { e.preventDefault(); close(false); }}>
+        <h2 id="ask">{question}</h2>
+        <p>{detail}</p>
+        <div class="actions">
+          <button type="button" class="primary" onClick={() => close(true)}>{yes}</button>
+          <button type="button" autofocus onClick={() => close(false)}>{no}</button>
+        </div>
+      </dialog>, at);
+  });
+}
 
 /** Runs an action once at a time and shows what went wrong, if anything. */
 export function useAction() {
@@ -79,19 +100,19 @@ export function Uploads() {
   return (
     <aside class="uploads" aria-live="polite">
       {up.busy && !uploader.live && (
-        <p><strong>Keep this tab open.</strong> {up.pendingBytes ? `${size(up.pendingBytes)} of your recording still to upload.` : 'Finishing your upload.'}</p>
+        <p><strong>Keep this tab open.</strong> {up.pendingBytes ? `${size(up.pendingBytes)} of your recording is still to upload.` : 'Your upload is finishing.'}</p>
       )}
-      {up.offline && <p>The connection is down. Your recording is safe on this computer and will upload when it returns.</p>}
+      {up.offline && <p>The studio cannot be reached. Your recording is safe on this computer and will upload when the connection returns.</p>}
       {up.blocked.map(({ track, reason }) => (
         <div key={track.id} class="blocked">
-          <p>A {track.kind === 'mic' ? 'sound' : 'video'} recording could not be uploaded. {reason}</p>
+          <p>Your {track.kind === 'mic' ? 'sound' : track.kind === 'screen' ? 'screen recording' : 'video'} could not be uploaded. {reason} Save a copy and send it to your host.</p>
           <button type="button" onClick={async () => {
             const url = URL.createObjectURL(await store.blob(track.id, track.mime));
             const ext = track.kind === 'mic' ? 's24le' : track.mime.includes('mp4') ? 'mp4' : track.mime.includes('matroska') ? 'mkv' : 'webm';
             Object.assign(document.createElement('a'), { href: url, download: `${track.person}-${track.kind}.${ext}` }).click();
             setTimeout(() => URL.revokeObjectURL(url), 60_000);
           }}>Save a copy</button>
-          <button type="button" class="quiet" onClick={() => confirm('Delete this recording from this computer?') && uploader.discard(track.id)}>Delete it</button>
+          <button type="button" class="quiet" onClick={async () => await ask('Delete this from your computer?', 'It has not been uploaded, so this is the only copy.', 'Delete it', 'Keep it') && uploader.discard(track.id)}>Delete it</button>
         </div>
       ))}
     </aside>
