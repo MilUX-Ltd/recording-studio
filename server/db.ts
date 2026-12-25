@@ -1,0 +1,120 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { ClockMark, TrackKind, TrackStatus } from './types.ts';
+
+// Each entry runs once, in order. Never edit a released entry; add another.
+const MIGRATIONS = [
+  `
+  CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE hosts (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE logins (
+    token_hash TEXT PRIMARY KEY, host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE sessions (
+    id TEXT PRIMARY KEY, host_id TEXT NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    title TEXT NOT NULL, guest_token TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE participants (
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('host','guest')), name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE, consent_at INTEGER, removed_at INTEGER, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE takes (
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL, started_at INTEGER NOT NULL, stopped_at INTEGER,
+    pack_status TEXT NOT NULL DEFAULT 'waiting', pack_error TEXT, UNIQUE (session_id, number)
+  );
+  CREATE TABLE markers (
+    id TEXT PRIMARY KEY, take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+    at REAL NOT NULL, label TEXT NOT NULL
+  );
+  CREATE TABLE tracks (
+    id TEXT PRIMARY KEY, take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+    participant_id TEXT NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('camera','mic','screen')), mime TEXT NOT NULL,
+    width INTEGER, height INTEGER, fps REAL, sample_rate INTEGER, processed_audio INTEGER,
+    started_at REAL NOT NULL, marks TEXT NOT NULL DEFAULT '[]', total_chunks INTEGER,
+    status TEXT NOT NULL DEFAULT 'receiving', error TEXT, file TEXT, probe TEXT, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE chunks (
+    track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (track_id, seq)
+  ) WITHOUT ROWID;
+  CREATE INDEX tracks_take ON tracks(take_id);
+  CREATE INDEX participants_session ON participants(session_id);
+  `,
+];
+
+export interface HostRow { id: string; name: string; email: string; password_hash: string; created_at: number }
+export interface SessionRow { id: string; host_id: string; title: string; guest_token: string; created_at: number }
+export interface ParticipantRow {
+  id: string; session_id: string; role: 'host' | 'guest'; name: string; token_hash: string;
+  consent_at: number | null; removed_at: number | null; created_at: number;
+}
+export interface TakeRow {
+  id: string; session_id: string; number: number; started_at: number; stopped_at: number | null;
+  pack_status: 'waiting' | 'building' | 'ready' | 'failed'; pack_error: string | null;
+}
+export interface TrackRow {
+  id: string; take_id: string; participant_id: string; kind: TrackKind; mime: string;
+  width: number | null; height: number | null; fps: number | null; sample_rate: number | null;
+  processed_audio: number | null; started_at: number; marks: string; total_chunks: number | null;
+  status: TrackStatus; error: string | null; file: string | null; probe: string | null; created_at: number;
+}
+export interface MarkerRow { id: string; take_id: string; at: number; label: string }
+
+type Param = string | number | null;
+
+export class Db {
+  readonly raw: DatabaseSync;
+
+  constructor(dataDir: string) {
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    this.raw = new DatabaseSync(join(dataDir, 'studio.db'));
+    this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    const { user_version: at } = this.raw.prepare('PRAGMA user_version').get() as { user_version: number };
+    for (let v = at; v < MIGRATIONS.length; v++) {
+      this.tx(() => {
+        this.raw.exec(MIGRATIONS[v]!);
+        this.raw.exec(`PRAGMA user_version = ${v + 1}`);
+      });
+    }
+  }
+
+  get<T>(sql: string, ...params: Param[]): T | undefined {
+    return this.raw.prepare(sql).get(...params) as T | undefined;
+  }
+  all<T>(sql: string, ...params: Param[]): T[] {
+    return this.raw.prepare(sql).all(...params) as T[];
+  }
+  run(sql: string, ...params: Param[]): number {
+    return Number(this.raw.prepare(sql).run(...params).changes);
+  }
+  tx<T>(fn: () => T): T {
+    this.raw.exec('BEGIN IMMEDIATE');
+    try {
+      const out = fn();
+      this.raw.exec('COMMIT');
+      return out;
+    } catch (err) {
+      this.raw.exec('ROLLBACK');
+      throw err;
+    }
+  }
+  /** A value created on first use and kept, such as the signing key. */
+  secret(key: string, make: () => string): string {
+    this.run('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)', key, make());
+    return this.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', key)!.value;
+  }
+  marks(track: TrackRow): ClockMark[] {
+    return JSON.parse(track.marks) as ClockMark[];
+  }
+  close() {
+    this.raw.close();
+  }
+}

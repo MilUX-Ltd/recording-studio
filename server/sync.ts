@@ -1,0 +1,121 @@
+import type { ClockMark } from './types.ts';
+
+export interface ClockFit {
+  /** Server time (ms) of the first sample. */
+  startMs: number;
+  /** True samples per second, measured against the server's clock. */
+  rate: number;
+}
+
+const MIN_SPAN_MS = 120_000;
+const MAX_DRIFT = 0.001;
+
+/**
+ * Two sound cards that both claim 48 kHz drift apart by up to a few hundred
+ * milliseconds an hour. The marks let us measure each card against one clock.
+ * Late delivery only ever makes a mark later, never earlier, so we fit a line
+ * and then fit again to the earlier half.
+ */
+export function fitClock(marks: ClockMark[], nominalRate: number, fallbackStartMs: number): ClockFit {
+  if (marks.length === 0) return { startMs: fallbackStartMs, rate: nominalRate };
+  const nominal = (ms: ClockMark[]): ClockFit => ({
+    startMs: Math.min(...ms.map(([n, t]) => t - (n / nominalRate) * 1000)),
+    rate: nominalRate,
+  });
+  const span = marks[marks.length - 1]![1] - marks[0]![1];
+  if (marks.length < 20 || span < MIN_SPAN_MS) return nominal(marks);
+
+  const line = (pts: ClockMark[]) => {
+    const mx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+    const my = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+    let sxy = 0;
+    let sxx = 0;
+    for (const [x, y] of pts) {
+      sxy += (x - mx) * (y - my);
+      sxx += (x - mx) ** 2;
+    }
+    const slope = sxy / sxx;
+    return { slope, start: my - slope * mx };
+  };
+  let fit = line(marks);
+  for (let i = 0; i < 3; i++) {
+    const res = marks.map(([x, y]) => y - (fit.start + fit.slope * x));
+    const median = [...res].sort((a, b) => a - b)[Math.floor(res.length / 2)]!;
+    fit = line(marks.filter((_, j) => res[j]! <= median));
+  }
+  const rate = 1000 / fit.slope;
+  // A larger error than any real sound card means samples were lost, not that the clock is off.
+  if (!Number.isFinite(rate) || Math.abs(rate / nominalRate - 1) > MAX_DRIFT) return nominal(marks);
+  return { startMs: fit.start, rate };
+}
+
+function fft(re: Float64Array, im: Float64Array) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j]!, re[i]!];
+      [im[i], im[j]] = [im[j]!, im[i]!];
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    for (let k = 0; k < len / 2; k++) {
+      const wr = Math.cos(ang * k);
+      const wi = Math.sin(ang * k);
+      for (let i = k; i < n; i += len) {
+        const j = i + len / 2;
+        const xr = re[j]! * wr - im[j]! * wi;
+        const xi = re[j]! * wi + im[j]! * wr;
+        re[j] = re[i]! - xr;
+        im[j] = im[i]! - xi;
+        re[i] = re[i]! + xr;
+        im[i] = im[i]! + xi;
+      }
+    }
+  }
+}
+
+/**
+ * How many samples later the same sound appears in `b` than in `a`, or null
+ * when the two do not clearly match (silence, or a muted microphone).
+ */
+export function findLag(a: Float32Array, b: Float32Array, maxLag: number): number | null {
+  let n = 1;
+  while (n < a.length + b.length) n <<= 1;
+  const load = (src: Float32Array) => {
+    const re = new Float64Array(n);
+    let energy = 0;
+    // First difference: removes hum and DC, which would otherwise give a flat, vague peak.
+    for (let i = 1; i < src.length; i++) {
+      re[i] = src[i]! - src[i - 1]!;
+      energy += re[i]! ** 2;
+    }
+    const im = new Float64Array(n);
+    fft(re, im);
+    return { re, im, energy };
+  };
+  const A = load(a);
+  const B = load(b);
+  if (A.energy < 1e-6 || B.energy < 1e-6) return null;
+  const re = new Float64Array(n);
+  const im = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    // conj(A) * B, conjugated so that a forward FFT acts as the inverse.
+    re[i] = A.re[i]! * B.re[i]! + A.im[i]! * B.im[i]!;
+    im[i] = -(A.re[i]! * B.im[i]! - A.im[i]! * B.re[i]!);
+  }
+  fft(re, im);
+  let best = 0;
+  let bestLag = 0;
+  for (let lag = -maxLag; lag <= maxLag; lag++) {
+    const v = re[(lag + n) % n]! / n;
+    if (v > best) {
+      best = v;
+      bestLag = lag;
+    }
+  }
+  return best / Math.sqrt(A.energy * B.energy) > 0.3 ? bestLag : null;
+}
