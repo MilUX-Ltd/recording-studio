@@ -12,6 +12,7 @@ extraResources:
   # Named separately because electron-builder leaves out folders with this name.
   - { from: stage/node_modules, to: studio/node_modules }
   - { from: bin, to: bin }
+  - { from: ../THIRD-PARTY.md, to: THIRD-PARTY.md }
 mac:
   category: public.app-category.productivity
   icon: build/icon.png

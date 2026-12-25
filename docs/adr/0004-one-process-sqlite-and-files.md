@@ -1,6 +1,6 @@
 # 4. One process, SQLite and plain files
 
-Status: accepted. Version 0.1.0.
+Status: accepted. Version 0.1.0. Where recordings go is changed by [ADR 6](0006-recordings-apart-from-the-database.md).
 
 ## Decision
 

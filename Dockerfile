@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY web ./web
+# The page and the server share the words for a recording at risk.
+COPY server/risks.ts ./server/risks.ts
 RUN npm run build
 
 FROM node:24-slim

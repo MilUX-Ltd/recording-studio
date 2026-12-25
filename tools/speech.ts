@@ -31,7 +31,7 @@ export function speechSettings(typed: { model?: string; server?: string; languag
   const server = typed.server || (chosen ? undefined : env.SPEECH_SERVER) || undefined;
   const model = typed.model || (chosen ? undefined : env.SPEECH_MODEL) || undefined;
   if (!server && !model) {
-    throw new Error('Choose how to transcribe. Set SPEECH_MODEL (a whisper.cpp model file) or SPEECH_SERVER (the address of a speech server) in .env, or use --model or --server. docs/EDITING.md explains both.');
+    throw new Error('Choose how to transcribe. Set SPEECH_MODEL (a whisper.cpp model file) or SPEECH_SERVER (the address of a speech server) in .env, or use --model or --server. docs/TRANSCRIPTS.md explains both.');
   }
   return { server, model, language: typed.language || env.SPEECH_LANGUAGE || 'en' };
 }

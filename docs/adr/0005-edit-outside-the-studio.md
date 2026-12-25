@@ -1,6 +1,6 @@
 # 5. Edit outside the studio, with Claude
 
-Status: accepted. Version 0.1.0.
+Status: accepted. Version 0.1.0. The button is replaced by [ADR 8](0008-optional-ai-tools-over-mcp.md).
 
 ## Decision
 

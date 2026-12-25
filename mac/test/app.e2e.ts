@@ -15,7 +15,8 @@ async function photo(name: string) {
   if (!shots) return;
   const folder = win.locator('#recordings');
   const real = await folder.evaluate((e) => { const was = e.textContent; e.textContent = '/Users/holly/Movies/Recording Studio'; return was; });
-  await win.screenshot({ path: join(shots, name), fullPage: true });
+  // The header stays put as the window scrolls, which would leave it halfway down a full-length picture.
+  await win.screenshot({ path: join(shots, name), fullPage: true, style: 'header { position: static !important; }' });
   await folder.evaluate((e, was) => { e.textContent = was; }, real);
 }
 let home: string;

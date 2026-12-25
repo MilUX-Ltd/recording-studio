@@ -12,5 +12,12 @@ First version.
 - Each person is recorded in their own browser at full camera resolution, with uncompressed sound.
 - Recordings upload during the call, and resume after a lost connection, a closed tab or a crash.
 - Edit packs: voices aligned and corrected for drift, original video, markers and a manifest.
+- Shared screens are recorded with their sound.
+- The host is told to pause when someone's recording is at risk, and what fixes it.
+- Transcripts by themselves, on this computer, on your own speech server or by a service.
+- Recordings can be kept on another disk or a NAS.
+- Hosts choose the words guests agree to.
+- Optional connection for AI tools, over MCP, with skills for recording and editing. Off by default.
+- Finished episodes made and played in the studio.
 - Command-line tools to download, transcribe, check, preview and render an edit.
-- Docker Compose setup with automatic HTTPS and a TURN relay.
+- Three ways to run it: a Mac app, a home server behind a tunnel, and a cloud server with HTTPS and its own relay.

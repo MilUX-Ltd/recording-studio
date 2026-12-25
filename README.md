@@ -1,31 +1,47 @@
 # Recording Studio
 
-Record podcasts and interviews with people in different places, at the full quality of everyone's own camera and microphone, on a server you control.
+Your own private studio for recording conversations with people in different places. Use it for podcasts and interviews, on your own Mac or server.
 
-You send a link. Your guests open it in Chrome, check their camera and join. No account, nothing to install. Each browser records its own camera and microphone locally, so a poor connection affects the call but not the recording. The recordings upload while you talk, and arrive lined up in time and ready to edit.
+You send a link. Your guests open it in Chrome, check their camera and join. They need no account and install nothing.
+
+![Two people being recorded in the studio, with their picture quality, a "Recorded safely" label and the recording controls](docs/images/studio-recording.png)
 
 Status: 0.1.0, an early version. Do a test recording before you rely on it.
 
-## What it does
+## Why it is good at this
 
-- **Records at the source.** Video at the highest resolution each camera offers, up to 4K. Sound as uncompressed 24-bit WAV.
-- **Survives trouble.** Every two seconds of recording is saved on the guest's own disk first. If their connection drops or the browser crashes, they open the link again and the rest uploads.
-- **Lines everyone up.** Each voice becomes one file. All start together, run at the same speed and have the same length, even when sound cards drift.
-- **Keeps the call private.** Live video goes directly between participants, encrypted end to end.
-- **Hands over to an editor.** One button gives [Claude Code](https://claude.com/claude-code) a link to the recording, with [instructions and tools](docs/EDITING.md) for transcribing, cutting and rendering it with you. Or download the files and use any editor.
-- **Records shared screens** as separate tracks, and lets the host mark moments to come back to.
+- **Full quality.** Each person is recorded on their own computer, at the highest resolution their camera offers, up to 4K. Sound is uncompressed. A poor connection spoils the call, never the recording.
+- **Hard to lose.** Every two seconds are saved on the guest's own disk first, then uploaded. If their browser crashes, they open the link again and the rest arrives.
+- **Tells you when to stop talking.** If someone's recording is at risk, you are told to pause and what to do. If only the call is weak, you can carry on.
+- **Lined up for you.** Every voice starts at the same moment and stays in time to the end. Shared screens are recorded too.
+- **Yours.** Recordings go to your own disk. There is no company in the middle, no analytics and no subscription. [Where your data goes](docs/PRIVACY.md) is written down for every way of running it.
+- **Works with your AI assistant, if you want.** Set up, record and edit [by chatting](docs/AI-TOOLS.md) with Claude, ChatGPT or another tool. It is off until you turn it on.
 
-It does not have an editor, live streaming or a mobile app.
+It has no editing screen, live streaming or phone app.
 
-## Two kinds of user
+## Choose how to run it
 
-| | Host | Guest |
-|---|---|---|
-| Gets in with | Email and password | An invitation link |
-| Can | Create sessions, start and stop recording, mark moments, remove guests, download and delete recordings | Choose a camera and microphone, join, mute, share a screen, leave |
-| Must | Look after the server | Agree to be recorded, and keep the tab open until the upload finishes |
+| | Best for | You need | Guide |
+|---|---|---|---|
+| **Mac app** | Most people | A Mac with Apple silicon | [Mac app](docs/MAC-APP.md) |
+| **Home server** | A machine that is always on, or a NAS full of space | Docker, a domain name | [Home server](docs/HOSTING.md#home-server) |
+| **Cloud server** | Recording from anywhere, with nothing running at home | A server with a public address, a domain name | [Cloud server](docs/HOSTING.md#cloud-server) |
 
-## Try it on your own computer
+You choose where recordings are kept and how they are transcribed in all three. You can move from one to another later.
+
+At home, guests reach the studio through a [secure tunnel](docs/TUNNEL.md), so you open nothing on your router.
+
+## Guides
+
+| For | Read |
+|---|---|
+| The person running a recording | [Host guide](docs/HOST-GUIDE.md) |
+| The people you invite | [Guest guide](docs/GUEST-GUIDE.md), one page you can send them |
+| Setting it up | [Mac app](docs/MAC-APP.md), [servers](docs/HOSTING.md), [secure tunnel](docs/TUNNEL.md), [transcripts](docs/TRANSCRIPTS.md) |
+| Afterwards | [Editing](docs/EDITING.md), [AI tools and skills](docs/AI-TOOLS.md) |
+| Your responsibilities | [Privacy](docs/PRIVACY.md), [security](SECURITY.md) |
+
+## Try it from the code
 
 You need Node 22.18 or later and `ffmpeg`.
 
@@ -35,35 +51,12 @@ npm run build
 npm start
 ```
 
-Open <http://localhost:3000/setup> and enter the setup code from the terminal. Open the invitation link in another window to be your own guest.
+Open <http://localhost:3000> and enter the setup code from the terminal. Open the invitation link in another Chrome profile to be your own guest.
 
-## Put it on a server
+## Help improve it
 
-Guests need to reach the studio over HTTPS, so it needs a server with a public address and a domain name. With Docker:
-
-```sh
-cp .env.example .env    # fill in the two values
-docker compose up -d
-docker compose logs app # shows the setup code
-```
-
-[docs/HOSTING.md](docs/HOSTING.md) covers the firewall, disk space, backups, updates, and keeping the recordings at home behind a small cloud server.
-
-## Before you record people
-
-You are responsible for what you record. Guests must tick a box to agree before they can join, and the time is stored. Tell them how you will use the recording and how long you will keep it. Deleting a session deletes its files from the server.
-
-## For developers
-
-| Command | Does |
-|---|---|
-| `npm run check` | Type checks |
-| `npm test` | Server, alignment and editing-tool tests. Needs `ffmpeg` |
-| `npm run e2e` | Several simulated people in Chromium, recording together. First run `npx playwright install chromium` |
-| `npm run host -- set "Name" name@example.com` | Adds a host or resets a password |
-
-Start with [CONTEXT.md](CONTEXT.md) and [documentation/architecture.md](documentation/architecture.md). Report security problems as [SECURITY.md](SECURITY.md) describes.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to report a problem or make a change. Start with [CONTEXT.md](CONTEXT.md) for the ideas and [architecture](documentation/architecture.md) for the code. Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The Mac app includes other people's programs under their own licences, listed in [THIRD-PARTY.md](THIRD-PARTY.md).

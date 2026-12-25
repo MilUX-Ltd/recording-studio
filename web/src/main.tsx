@@ -301,7 +301,7 @@ function AiTools() {
           <input readOnly aria-label="Address for AI tools" value={data.address} onFocus={(e) => e.currentTarget.select()} />
           <CopyButton text={data.address}>Copy address</CopyButton>
         </div>
-        {data.address.startsWith('http:') && <p class="hint">This address works for tools on this computer. A tool that runs on a website needs your studio’s public address.</p>}
+        {data.address.startsWith('http:') && <p class="hint">This address works for tools that run on this computer, such as Claude Code or Cursor. The Claude and ChatGPT apps connect over the internet, so they need your studio’s public address.</p>}
       </section>
       <h2>Connected tools</h2>
       {data.connected.length ? (

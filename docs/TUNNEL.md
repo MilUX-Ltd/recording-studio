@@ -1,0 +1,72 @@
+# Set up a secure tunnel
+
+A tunnel lets guests reach a studio on your Mac or home server through a proper web address. Your computer makes the connection outwards, so you open nothing on your router and your home address stays hidden.
+
+This guide uses Cloudflare Tunnel, because it is free and lets you use your own domain name. It takes about 15 minutes, once.
+
+**What Cloudflare can see.** The tunnel ends at Cloudflare, which unlocks the traffic and locks it again on its way to you. That includes recordings as they upload. The live call does not go through the tunnel. If that is not acceptable for what you record, use a [cloud server](HOSTING.md#cloud-server) you control instead. [Privacy](PRIVACY.md) compares them.
+
+## You need
+
+- A domain name. Any will do, and a new one costs a few pounds a year
+- A free [Cloudflare account](https://dash.cloudflare.com/sign-up), with that domain added to it. Cloudflare walks you through this. If you buy the domain from Cloudflare, it is done already
+
+## 1. Make the tunnel
+
+1. In the Cloudflare dashboard, open **Networking**, then **Tunnels**, and select **Create Tunnel**.
+2. Name it, for example `recording-studio`.
+3. Cloudflare shows a command to install the connector. **Do not run it.** Copy only the long run of letters and numbers at the end, which starts with `ey`. That is your tunnel token. Treat it like a password.
+4. Select **Continue**. It may say that it is waiting for a connection. That is fine.
+
+## 2. Give it an address
+
+1. In the tunnel, open **Routes**, select **Add route**, then **Published application**.
+2. Choose a name and your domain, such as `studio` and `example.com`.
+3. For the service URL, enter `http://localhost:3000`. If you run the studio with Docker, enter `http://app:3000` instead.
+4. Save.
+
+## 3. Tell the studio
+
+**Mac app.** Stop the studio. Choose **Guests, using my own web address**, enter the address and paste the token. Start the studio.
+
+![The web address and tunnel token in the Mac app](images/mac-app-own-address.png)
+
+**Docker.** Follow [home server](HOSTING.md#home-server).
+
+**From the code.** Put this in `.env`, start the studio, then run `cloudflared tunnel run --token <your token>` beside it:
+
+```sh
+PUBLIC_URL=https://studio.example.com
+TRUST_PROXY=true
+STUN_URLS=stun:stun.cloudflare.com:3478
+```
+
+## 4. Test it from outside
+
+Turn off Wi-Fi on a phone, share its connection with a second computer, and open your invitation link there. Check that you can see and hear each other, record a minute, and stop.
+
+## If a guest cannot see or hear you
+
+A tunnel carries web pages and uploads. It cannot carry the live call, so people's computers connect to each other directly. That works for most home connections. Some office and mobile networks block it.
+
+A relay fixes this by passing the call on. The call stays encrypted from person to person, so the relay cannot see or hear it. Recording works either way.
+
+Cloudflare's relay suits a studio at home. The first 1,000 GB each month are free, which is far more than an occasional podcast uses. After that it is charged, so check [the current price](https://developers.cloudflare.com/realtime/turn/).
+
+1. In the Cloudflare dashboard, find **Realtime**, then **TURN Server**, and create a TURN key.
+2. Copy its key ID and its secret, which the studio calls the relay token. The secret is shown once.
+3. In the Mac app, open **If a guest cannot see or hear you** and paste both. With Docker or the code, set `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_TOKEN` in `.env`.
+
+Or ask the guest to try a phone hotspot.
+
+## Good to know
+
+- **Downloading.** Cloudflare's free service is meant for web pages, not for serving large video files. On the computer that runs the studio, open `http://localhost:3000` to download recordings. It is faster too.
+- **Do not put Cloudflare Access in front of the studio.** Guests would have to sign in to Cloudflare. The studio has its own sign-in.
+- **If your token leaks,** make a new one on the tunnel's page at once and replace it in the studio. Someone who has it could pretend to be your studio and receive what guests send. They could not read what is already on your disk.
+
+## Other tunnels
+
+Any service that gives an HTTPS address and supports WebSockets should work. Set `PUBLIC_URL` to the address and `TRUST_PROXY=true`.
+
+**Tailscale Funnel** gives a free address ending in `ts.net`, without a domain name: `tailscale funnel 3000`. The traffic stays locked until it reaches your own machine, so Tailscale cannot read it. Its speed is limited, so uploads may take longer. We have not tested it.

@@ -12,8 +12,8 @@ FFMPEG=8.1.2
 FFMPEG_SHA=464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c
 WHISPER=1.8.3
 WHISPER_SHA=870ba21409cdf66697dc4db15ebdb13bc67037d76c7cc63756c81471d8f1731a
-CLOUDFLARED=2025.11.1
-CLOUDFLARED_SHA=45cfbb59a720f60b873906aa6469f8c4058f26be6d351c3e2920bc9cb4714273
+CLOUDFLARED=2026.12.2
+CLOUDFLARED_SHA=9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3
 
 if [ "$(uname)" = Darwin ]; then export MACOSX_DEPLOYMENT_TARGET=13.0; fi
 
@@ -60,5 +60,7 @@ fi
 if [ "$(uname)" = Darwin ] && [ ! -x "$OUT/cloudflared" ]; then
   get "https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED/cloudflared-darwin-arm64.tgz" "$CLOUDFLARED_SHA" cloudflared.tgz
   tar -xzf "$WORK/cloudflared.tgz" -C "$OUT" cloudflared
+  get "https://raw.githubusercontent.com/cloudflare/cloudflared/$CLOUDFLARED/LICENSE" 58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd cloudflared-LICENSE.txt
+  cp "$WORK/cloudflared-LICENSE.txt" "$OUT/"
 fi
 ls -l "$OUT"
