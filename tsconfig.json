@@ -5,5 +5,5 @@
     "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "skipLibCheck": true,
     "noUnusedLocals": true, "types": ["node"]
   },
-  "include": ["server", "test", "e2e", "playwright.config.ts"]
+  "include": ["server", "tools", "test", "e2e", "playwright.config.ts"]
 }

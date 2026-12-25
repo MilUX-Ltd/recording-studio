@@ -1,0 +1,120 @@
+import { type Camera, type MicTap, videoBitrate } from './media.ts';
+import { type LocalTrack, store } from './store.ts';
+import { uploader } from './uploader.ts';
+
+const CHUNK_MS = 2000;
+
+export interface Who { participantId: string; token: string; takeId: string; person: string }
+export interface Recording { stop(): Promise<void> }
+
+const newTrackId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+class TrackWriter {
+  private seq = 0;
+  private tail: Promise<unknown>;
+  readonly track: LocalTrack;
+  private readonly onError: (m: string) => void;
+  constructor(track: LocalTrack, onError: (m: string) => void) {
+    this.track = track;
+    this.onError = onError;
+    this.tail = store.saveTrack(track).then(() => uploader.begin(track));
+    this.tail.catch(() => this.failed());
+  }
+  private failed() {
+    this.onError('This computer is not saving the recording. Check that it has free disk space, then stop and start again.');
+  }
+  write(blob: Blob) {
+    if (!blob.size) return;
+    const seq = this.seq++;
+    this.tail = this.tail
+      .then(() => store.addChunk({ trackId: this.track.id, seq, blob }))
+      .then(() => uploader.add(this.track.id, seq, blob.size));
+    this.tail.catch(() => this.failed());
+  }
+  async close() {
+    await this.tail.catch(() => {});
+    this.track.totalChunks = this.seq;
+    await store.saveTrack(this.track).catch(() => this.failed());
+    uploader.finish(this.track);
+  }
+}
+
+export function recordVideo(
+  who: Who, kind: 'camera' | 'screen', stream: MediaStream, cam: Camera, mime: string, serverNow: () => number, onError: (m: string) => void,
+): Recording {
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: videoBitrate(cam), audioBitsPerSecond: 192_000 });
+  const writer = new TrackWriter({
+    ...who, id: newTrackId(), kind, mime: rec.mimeType || mime, startedAt: serverNow(),
+    width: cam.width, height: cam.height, fps: cam.fps, marks: [], totalChunks: null,
+  }, onError);
+  rec.ondataavailable = (e) => writer.write(e.data);
+  const stopped = new Promise<void>((resolve) => {
+    rec.onstop = () => resolve();
+    rec.onerror = () => {
+      onError(kind === 'camera' ? 'Your camera stopped recording. Your sound is still being recorded.' : 'The screen recording stopped.');
+      resolve();
+    };
+  }).then(() => writer.close());
+  rec.start(CHUNK_MS);
+  return {
+    stop: () => {
+      if (rec.state !== 'inactive') rec.stop();
+      return stopped;
+    },
+  };
+}
+
+/** Uncompressed 24-bit sound, straight from the microphone. */
+export async function recordMic(
+  who: Who, tap: MicTap, processedAudio: boolean, serverNow: () => number, onError: (m: string) => void,
+): Promise<Recording> {
+  await tap.ready;
+  const node = new AudioWorkletNode(tap.context, 'pcm-tap', { numberOfOutputs: 0 });
+  const rate = tap.context.sampleRate;
+  const writer = new TrackWriter({
+    ...who, id: newTrackId(), kind: 'mic', mime: 'audio/x-s24le', startedAt: serverNow(), sampleRate: rate, processedAudio, marks: [], totalChunks: null,
+  }, onError);
+  let total = 0;
+  let parts: Uint8Array<ArrayBuffer>[] = [];
+  let held = 0;
+  const flush = () => {
+    writer.write(new Blob(parts));
+    parts = [];
+    held = 0;
+  };
+  let done!: () => void;
+  const finished = new Promise<void>((r) => (done = r));
+  node.port.onmessage = (e: MessageEvent<{ samples: Float32Array; last: boolean }>) => {
+    const { samples, last } = e.data;
+    total += samples.length;
+    held += samples.length;
+    parts.push(toS24(samples));
+    if (held >= (rate * CHUNK_MS) / 1000 || last) {
+      if (!last) writer.track.marks.push([total, serverNow()]);
+      flush();
+    }
+    if (last) done();
+  };
+  tap.source.connect(node);
+  return {
+    stop: async () => {
+      node.port.postMessage('stop');
+      // If the audio thread has died it will never answer; keep what we have.
+      await Promise.race([finished, new Promise((r) => setTimeout(r, 2000))]);
+      if (parts.length) flush();
+      tap.source.disconnect(node);
+      await writer.close();
+    },
+  };
+}
+
+export function toS24(samples: Float32Array): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(samples.length * 3);
+  for (let i = 0, o = 0; i < samples.length; i++) {
+    const v = Math.max(-8_388_608, Math.min(8_388_607, Math.round(samples[i]! * 8_388_608)));
+    out[o++] = v & 255;
+    out[o++] = (v >> 8) & 255;
+    out[o++] = (v >> 16) & 255;
+  }
+  return out;
+}
