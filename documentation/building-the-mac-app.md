@@ -11,31 +11,42 @@ npm run app
 
 The app appears in `mac/dist`. The first build compiles ffmpeg and whisper.cpp from source, so it takes a while. `npm start` in `mac` runs the app without packaging it, once `npm run programs` has been run.
 
-## Sign it
-
-Signing lets other people open the app without a warning. It needs an [Apple Developer](https://developer.apple.com) account. Keep every one of these out of the repository.
-
-1. Create a **Developer ID Application** certificate and add it to your keychain.
-2. In App Store Connect, create an API key for notarising, and download its `.p8` file.
-3. Set these, then run `npm run app`:
-
-   ```sh
-   export APPLE_API_KEY=/path/to/AuthKey.p8
-   export APPLE_API_KEY_ID=...
-   export APPLE_API_ISSUER=...
-   ```
-
-To use a different app identity, change `appId` in `mac/electron-builder.yml`. Changing it later makes macOS treat it as a new app.
+This app does not name who made it, so other people's Macs warn about it, and it cannot update itself. To use a different app identity, change `appId` in `mac/electron-builder.yml`. Changing it later makes macOS treat it as a new app.
 
 ## Build it on GitHub
 
-The **Mac app** workflow builds on GitHub's own Macs. Run it from the Actions tab, or push a tag such as `v0.1.0` to make a draft release. Without secrets it makes an app that does not name who made it. To sign, add all five of these under Settings, Secrets and variables, Actions:
+Run the **Mac app** workflow from the Actions tab. It builds the same unsigned app on GitHub's own Mac, records with it, and tries an update from one version to the next.
 
-| Secret | Holds |
-|---|---|
-| `MAC_CERTIFICATE` | The certificate exported as a `.p12` file, then `base64 -i certificate.p12` |
-| `MAC_CERTIFICATE_PASSWORD` | The password you gave the `.p12` |
-| `APPLE_API_KEY` | The contents of the `.p8` file |
-| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | From the same page in App Store Connect |
+## Sign it
 
-The workflow checks the five before it builds, and stops with the reason if one is missing, wrong or out of date. It then checks that the finished app is signed and that Apple has approved it.
+Signing happens on a Mac of yours, after GitHub has built the app. The signing details stay in that Mac's keychain. **Never add them to GitHub,** not even as secrets.
+
+Set this up once, with an [Apple Developer](https://developer.apple.com) account. None of it needs an administrator's password.
+
+1. Put a **Developer ID Application** certificate, with its private key, in your keychain. `security find-identity -v -p codesigning` lists what is there.
+2. At [account.apple.com](https://account.apple.com), make an app-specific password.
+3. Save it in your keychain. This asks for the password you have just made:
+
+   ```sh
+   xcrun notarytool store-credentials recording-studio --team-id ABCDE12345 --apple-id you@example.com
+   ```
+
+4. Install [gh](https://cli.github.com) and sign in with `gh auth login`.
+
+## Release a version
+
+1. Change the version in `package.json`, `mac/package.json` and both lock files, record what changed in `CHANGELOG.md`, and merge that to `main`.
+2. Run the **Mac app** workflow on `main`. When it has passed, copy the number at the end of its address.
+3. On the Mac that signs, from an up-to-date copy of `main`:
+
+   ```sh
+   sh mac/scripts/release.sh 1234567890
+   ```
+
+   It downloads that build, signs it, waits for Apple to approve it, checks that a Mac would open it without a warning, and makes a draft release. Apple usually takes minutes, and sometimes hours. If you have more than one certificate, name the one to use in `SIGN_AS`.
+4. Try the `.dmg` from the draft. Keep all three files in it: the `.zip` and `update.json` are what installed apps download.
+5. Publish the draft as the latest release. This is the moment that installed apps start to update. Do not mark it as a pre-release, or they will not see it.
+
+To take a version back, publish a higher one. Apps never go back to a lower version.
+
+A copy of this project should change `releases` in `mac/package.json` to its own releases page.

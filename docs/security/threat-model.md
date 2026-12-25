@@ -28,7 +28,9 @@ A stranger who finds the site. An AI tool that has been misled. Someone who gets
 | A guest's browser lies about time, to spoil everyone's files | Times far from the recording are ignored. New files replace old ones only when they are finished. One unreadable track does not cost the others | `abuse.test.ts` |
 | A leaked link fills the studio and shuts the host out | One place is always kept for the host | `abuse.test.ts` |
 | Someone else had the host's password | A new password ends every sign-in, studio place and AI connection | `abuse.test.ts` |
-| Code fetched while building the Mac app changes a release | The build may only read the repository. A separate job makes the draft | Review |
+| Code fetched while building the Mac app changes a release, or reaches the signing details | The build runs on GitHub, may only read the repository, and holds no secrets. The Mac that signs runs nothing from the app or its packages. A build that was tampered with would still be signed | Review |
+| Someone passes off their own program as an update to the Mac app | macOS installs an update only if the same developer signed it. The signing details are on one Mac and never on GitHub. That Mac signs only a finished build of `main`, and a release stays a draft until a person publishes it | `mac/test/update.e2e.ts` for the way it works. The refusal is macOS's own |
+| An update interrupts a recording | The app looks for updates and restarts for them only while the studio is off | `mac/test/app.e2e.ts` |
 | Script injection through a name or title | Preact escapes text, and the content security policy allows only our own scripts | Header test |
 | Someone else's AI tool is connected to a host's studio | The host must be signed in, on the studio's own page, which names the tool and where the answer goes. Codes work once, with PKCE | `ai-tools.test.ts` |
 | An AI tool's key is stolen | Keys last an hour. A replaced key that is used again ends the connection. Hosts can disconnect a tool | `ai-tools.test.ts` |
@@ -47,5 +49,5 @@ A stranger who finds the site. An AI tool that has been misled. Someone who gets
 - Recordings wait unencrypted in the guest's browser storage until they upload.
 - A tunnel that ends HTTPS at its provider, such as Cloudflare's, lets that provider see recordings as they upload. `docs/PRIVACY.md` says so.
 - A connected AI tool passes transcripts to whoever runs it.
-- The Mac app includes ffmpeg, whisper.cpp and cloudflared, and does not update itself. Get new versions by hand.
+- The Mac app includes ffmpeg, whisper.cpp and cloudflared. Fixes to them arrive only with a new version of the app.
 - No independent security review has been done.

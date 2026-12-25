@@ -1,12 +1,10 @@
-# Builds the Mac app. Run it by hand, or push a tag such as v0.1.0 to make a draft release.
-# It signs and notarises when the secrets in documentation/building-the-mac-app.md are set, and stops if only some are, or Apple refuses them.
-# With none set, as in a fork, it builds an app that does not name who made it.
+# Builds the Mac app and tries it out. Run it by hand from the Actions tab.
+# The app it makes does not name who made it. To sign one for other people, see "Release a version" in documentation/building-the-mac-app.md.
+# This repository holds no signing details, not even as secrets, and must not.
 name: Mac app
 on:
   workflow_dispatch:
-  push:
-    tags: ['v*']
-# The build runs other people's code, so it may only read. Only the last job, which runs none, may make a release.
+# The build runs other people's code, so it may only read.
 permissions:
   contents: read
 jobs:
@@ -18,51 +16,28 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with: { node-version: 24, cache: npm }
-      - name: Check the signing secrets
-        env:
-          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
-          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: sh mac/scripts/check-signing.sh
       - run: npm ci
       - run: npm ci
         working-directory: mac
-      # Away from the secrets, because this step compiles code from elsewhere.
-      - name: Build what goes inside
+      - name: Build it
         working-directory: mac
-        run: npm run programs && npm run stage
-      - name: Package and sign
-        env:
-          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
-          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: sh mac/scripts/package.sh
+        run: npm run app
       - name: Check that a Mac will open it
-        env: { SIGNED: "${{ secrets.MAC_CERTIFICATE != '' && 'signed' || '' }}" }
-        run: sh mac/scripts/check-app.sh $SIGNED
+        run: sh mac/scripts/check-app.sh mac/dist/*.dmg
       - run: npx playwright install chromium
       - name: Record something with it
         working-directory: mac
         env: { APP: "dist/mac-arm64/Recording Studio.app" }
         run: npx --prefix .. playwright test --config playwright.config.ts --trace off -x
+      - name: Sign one with a made-up certificate, and update an installed copy to it
+        working-directory: mac
+        env: { UPDATE_FROM: "dist/mac-arm64/Recording Studio.app" }
+        run: npx --prefix .. playwright test --config playwright.config.ts --trace off update
       - name: What the Mac said
         if: failure()
         run: log show --last 6m --style compact --predicate 'process == "Recording Studio" OR process == "SecurityAgent"' | tail -80
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: mac-app, path: "mac/dist/*.dmg" }
-  release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: mac-app }
-      - name: Draft release
-        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
-        run: gh release create "$GITHUB_REF_NAME" *.dmg --draft --generate-notes
+      # What release.sh takes. Never the copy from the step above, which is signed with a made-up certificate.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: mac-app-to-sign, path: "mac/dist/*.zip" }

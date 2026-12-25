@@ -64,6 +64,15 @@ function draw() {
   $('open').hidden = !on;
   $('stop').hidden = phase === 'off';
 
+  const { stage, version } = state.update;
+  $('update').hidden = !['ready', 'by-hand'].includes(stage);
+  $('update-text').textContent = stage === 'by-hand' ? `Version ${version} is out. This copy could not update itself, so download it and replace this one.`
+    : phase === 'off' ? `Version ${version} is ready. It goes in when you quit, or you can restart now.` : `Version ${version} is ready. It goes in the next time you quit.`;
+  $('update-now').hidden = stage !== 'ready' || phase !== 'off';
+  $('update-get').hidden = stage !== 'by-hand';
+  $('version').textContent = `Version ${state.version}. ${{ looking: 'Checking for a new one.', latest: 'You have the latest.', getting: `Downloading ${version}.`, failed: 'Could not check for a new one.' }[stage] ?? ''}`.trim();
+  $('find-update').hidden = phase !== 'off' || ['looking', 'getting', 'ready'].includes(stage);
+
   const says = {
     guests: guestsSay(),
     speech: { none: 'Off', server: `Made by ${settings.speechServer.replace(/^https?:\/\//, '')}`, here: state.modelReady ? 'Made on this Mac' : state.fetching === null ? 'The download did not finish. Select Change, then Save, to try again.' : `Getting ready, ${state.fetching}%` }[settings.speech],
@@ -119,6 +128,8 @@ for (const f of all('form')) f.addEventListener('submit', (e) => e.preventDefaul
 $('begin').onclick = () => { go('first'); void ask('begin'); };
 $('first-open').onclick = () => ask(state.phase === 'on' ? 'open' : 'begin');
 for (const id of ['skip', 'first-done']) $(id).onclick = async () => { await ask('begun'); go('home'); };
+$('find-update').onclick = () => ask('find-update');
+$('update-now').onclick = () => ask('update');
 $('start').onclick = () => ask('start');
 $('stop').onclick = () => ask('stop');
 $('open').onclick = () => ask('open');

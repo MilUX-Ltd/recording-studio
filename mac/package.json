@@ -8,6 +8,7 @@
   "private": true,
   "type": "module",
   "main": "main.ts",
+  "releases": "https://github.com/MilUX-Ltd/recording-studio/releases",
   "scripts": {
     "programs": "sh scripts/programs.sh",
     "stage": "sh scripts/stage.sh",

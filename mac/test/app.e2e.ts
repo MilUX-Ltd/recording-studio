@@ -237,3 +237,47 @@ test('transcripts explain what they need, and half-finished settings from before
   await win.getByRole('button', { name: 'Start the studio' }).click();
   await expect(heading('The studio is on')).toBeVisible();
 });
+
+test('a new version is offered only while the studio is off, and never put in place while it is on', async () => {
+  already();
+  await launch();
+  await catchLinks();
+  // Stands in for GitHub, and for the part of macOS that replaces an app.
+  const release = (version: string) => app.evaluate(({ autoUpdater }, latest) => {
+    const g = globalThis as unknown as { fetch: (url: string, o?: object) => Promise<Response>; real?: typeof fetch; did: string[] };
+    g.did = [];
+    g.real ??= fetch;
+    g.fetch = async (url, o) => (String(url).startsWith('https://') ? new Response(JSON.stringify({ currentRelease: latest }), { status: latest ? 200 : 404 }) : g.real!(url, o));
+    autoUpdater.setFeedURL = () => {};
+    autoUpdater.checkForUpdates = () => void g.did.push('download');
+    autoUpdater.quitAndInstall = () => void g.did.push('install');
+  }, version);
+  const did = () => app.evaluate(() => (globalThis as unknown as { did: string[] }).did);
+  const look = win.getByRole('button', { name: 'Check for updates' });
+  await expect(look).toBeVisible();
+
+  await release('');
+  await look.click();
+  await expect(win.getByText('You have the latest.')).toBeVisible();
+
+  // This copy is not signed, so it says where to get the new one instead.
+  await release('9.9.9');
+  await look.click();
+  await expect(win.getByText('Version 9.9.9 is out.')).toBeVisible();
+  expect(await did()).toEqual([]);
+  await win.getByRole('button', { name: 'Get the new version' }).click();
+  if (!mac) expect(await opened()).toMatch(/releases\/latest$/);
+
+  await app.evaluate(({ autoUpdater }) => void autoUpdater.emit('update-downloaded'));
+  await expect(win.getByRole('button', { name: 'Restart to update' })).toBeVisible();
+  await photo('14-update.png');
+  await win.getByRole('button', { name: 'Start the studio' }).click();
+  await expect(heading('The studio is on')).toBeVisible();
+  await expect(win.getByRole('button', { name: 'Restart to update' })).toBeHidden();
+  await expect(look).toBeHidden();
+  await win.evaluate(() => (window as unknown as { studio: { ask: (what: string) => Promise<void> } }).studio.ask('update'));
+  expect(await did()).toEqual([]);
+  await win.getByRole('button', { name: 'Stop', exact: true }).click();
+  await win.getByRole('button', { name: 'Restart to update' }).click();
+  await expect.poll(did).toEqual(['install']);
+});
