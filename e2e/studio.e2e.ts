@@ -394,6 +394,10 @@ test('no page has an accessibility fault that a checker can find', async ({ brow
     await p.goto(`/settings/${tab}`);
     await expect(p.getByRole('heading', { name: heading })).toBeVisible();
     await check(`settings, ${tab}`);
+    const wide = p.viewportSize()!;
+    await p.setViewportSize({ width: 360, height: 740 });
+    expect(await p.evaluate(() => document.documentElement.scrollWidth), `settings, ${tab}, fits a phone`).toBeLessThanOrEqual(360);
+    await p.setViewportSize(wide);
   }
   await p.goto(url);
   await expect(p.getByLabel('Invitation link')).toBeVisible();

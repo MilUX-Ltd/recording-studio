@@ -1,4 +1,4 @@
-# 9. One owner, and other hosts with their own recordings
+# 10. One owner, and other hosts with their own recordings
 
 Status: accepted. Version 0.1.0.
 
