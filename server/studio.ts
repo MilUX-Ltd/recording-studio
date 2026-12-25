@@ -9,6 +9,8 @@ import type { Db, ParticipantRow, SessionRow, TakeRow } from './db.ts';
 const COUNTDOWN_MS = 3500;
 /** Browsers ping every four seconds. This long without a word means the line has gone. */
 const SILENCE_MS = 20_000;
+/** A browser that has fallen this far behind on messages is not listening. Waiting for it would use up the server's memory. */
+const BACKLOG = 4 * 1024 * 1024;
 /** A line that comes straight back is not worth stopping a conversation for. */
 const BLIP_MS = 5000;
 
@@ -49,7 +51,9 @@ export class Studio {
     this.hooks = hooks;
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
     server.on('upgrade', (req, socket, head) => {
-      if (new URL(req.url ?? '/', 'http://x').pathname !== '/ws' || !config.origins.includes(req.headers.origin ?? '')) {
+      // Nothing else listens for a fault on this line, and one that nobody listens for stops the whole studio.
+      socket.on('error', () => socket.destroy());
+      if ((req.url ?? '').split('?')[0] !== '/ws' || !config.origins.includes(req.headers.origin ?? '')) {
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         return;
       }
@@ -171,7 +175,9 @@ export class Studio {
     const room = this.rooms.get(who.session_id) ?? { people: new Map(), away: new Map(), told: new Map() };
     this.rooms.set(who.session_id, room);
     const old = room.people.get(who.id);
-    if (!old && room.people.size >= this.config.maxParticipants) {
+    // One place is kept for the host, so that a leaked link cannot shut them out of their own studio.
+    const guests = [...room.people.values()].filter((c) => c.who.role === 'guest').length;
+    if (!old && who.role === 'guest' && guests >= this.config.maxParticipants - 1) {
       ws.close(4008, 'full');
       return null;
     }
@@ -210,10 +216,10 @@ export class Studio {
     const isHost = who.role === 'host';
     switch (msg.t) {
       case 'ping':
-        return send(conn.ws, { t: 'pong', c: msg.c, s: Date.now() });
+        return send(conn.ws, { t: 'pong', c: typeof msg.c === 'number' ? msg.c : 0, s: Date.now() });
       case 'signal': {
         const target = this.rooms.get(who.session_id)?.people.get(String(msg.to));
-        if (target) send(target.ws, { t: 'signal', from: who.id, data: msg.data });
+        if (target && target !== conn) send(target.ws, { t: 'signal', from: who.id, data: msg.data });
         return;
       }
       case 'status': {
@@ -286,5 +292,6 @@ export class Studio {
 
 const describe = (c: Conn) => ({ id: c.who.id, name: c.who.name, role: c.who.role, ...c.status });
 function send(ws: WebSocket, msg: unknown) {
+  if (ws.bufferedAmount > BACKLOG) return ws.terminate();
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }

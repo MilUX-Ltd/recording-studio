@@ -22,4 +22,5 @@ First version.
 - Finished episodes made and played in the studio.
 - Command-line tools to download, transcribe, check, preview and render an edit.
 - The Mac app leads you to a first test recording, then helps you add guests, transcripts and an AI assistant one at a time. It checks from outside that guests can get in.
+- Hardened against strangers and hostile guests after a security read. The threat model lists what was added.
 - Three ways to run it: a Mac app, a home server behind a tunnel, and a cloud server with HTTPS and its own relay.

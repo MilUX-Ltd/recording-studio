@@ -51,10 +51,13 @@ services:
     environment:
       DOMAIN: ${DOMAIN}
       TURN_SECRET: ${TURN_SECRET}
+      # Only needed when the server cannot work out its own addresses.
+      EXTERNAL_IP: ${EXTERNAL_IP:-}
+      LOCAL_IP: ${LOCAL_IP:-}
     volumes:
       - ./deploy/turn.sh:/turn.sh:ro
 
-  # Instead of caddy and turn, on a machine with no public address. See "At home, without a cloud server" in docs/HOSTING.md.
+  # Instead of caddy and turn, on a machine with no public address. See "Home server" in docs/HOSTING.md.
   tunnel:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped

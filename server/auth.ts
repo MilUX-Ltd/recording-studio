@@ -47,6 +47,17 @@ export function turnCredentials(secret: string, participantId: string, now = Dat
   return { username, credential: createHmac('sha1', secret).update(username).digest('base64') };
 }
 
+/** One home or server is given a whole /64 of IPv6 addresses, so counting single ones would limit nobody. */
+export function addressKey(ip: string): string {
+  const v4 = /^::ffff:([\d.]+)$/i.exec(ip)?.[1];
+  if (v4 || !ip.includes(':')) return v4 ?? ip;
+  const [head = '', tail] = ip.split('%')[0]!.split('::');
+  const front = head ? head.split(':') : [];
+  const back = tail ? tail.split(':') : [];
+  const all = tail === undefined ? front : [...front, ...Array<string>(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back];
+  return all.slice(0, 4).map((h) => parseInt(h, 16).toString(16)).join(':');
+}
+
 /** Fixed-window limiter. Enough for one small server; it forgets on restart. */
 export class RateLimit {
   private hits = new Map<string, { n: number; until: number }>();

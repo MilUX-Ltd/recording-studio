@@ -8,6 +8,7 @@
 |---|---|
 | Setup needs the code and works once; only the right password signs in | `test/access.test.ts` |
 | Hosts cannot see each other's sessions; other sites cannot act for a host | `test/access.test.ts` |
+| A stranger cannot stop the studio, fill its memory or keep the host out, and a guest cannot spoil or bloat everyone's files | `test/abuse.test.ts` |
 | Consent is required and its time is stored; replaced links stop working | `test/access.test.ts` |
 | Guests cannot touch each other's tracks; damaged chunks are refused | `test/access.test.ts` |
 | People who start at different times line up within 2 ms, and video within 10 ms | `test/pack.test.ts` |
@@ -38,7 +39,7 @@ Most serious first.
 
 1. Real cameras, microphones and computers. The tests use Chromium's simulated devices and software encoding. Do a real rehearsal, above all in 4K.
 2. Calls between different networks. The relay settings were tried by hand over UDP on one machine; TCP was not confirmed. Test both after installing.
-3. Recordings of an hour or more.
+3. Recordings of an hour or more. One with simulated people was made by hand, and found two serious faults. Repeat it after changing how recordings are saved or sent.
 4. Transcripts of ordinary, untidy speech. A real model was tried by hand on a clear recording. The tests use made-up words.
 5. Browsers other than Chrome, and Chrome on Windows.
 6. Screen readers and keyboard-only use. An automated checker (axe, WCAG 2.2 AA) finds no faults, but it catches only some kinds.

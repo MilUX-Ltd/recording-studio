@@ -6,7 +6,7 @@ import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import {
-  RateLimit, checkPassword, hashPassword, hashToken, newId, newToken, safeEqual, signPack, verifyPack,
+  RateLimit, addressKey, checkPassword, hashPassword, hashToken, newId, newToken, safeEqual, signPack, verifyPack,
 } from './auth.ts';
 import type { Config } from './config.ts';
 import { Edits } from './edits.ts';
@@ -23,6 +23,12 @@ const VERSION = '0.1.0';
 const LOGIN_DAYS = 30;
 const PACK_LINK_DAYS = 7;
 const MAX_CHUNK = 64 * 1024 * 1024;
+/** Pieces one person may be sending at once. Each is held in memory until it is on disk. A browser sends four at most. */
+const MAX_SENDING = 12;
+/** A piece holds two seconds, so even a very slow line has long finished sending one by then. */
+const SLOWEST_REQUEST_MS = 15 * 60_000;
+/** How long someone who was removed may still hand over a recording that the studio has not heard of. */
+const LATE_TRACK_MS = 86_400_000;
 const COOKIE = 'studio_login';
 const DAY = 86_400_000;
 
@@ -55,9 +61,8 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   const packSecret = db.secret('pack_secret', newToken);
   const setupToken = config.setupToken || newToken();
   // Request logging stays off: guest and pack links carry their token in the path.
-  const app = Fastify({ logger: false, bodyLimit: 64 * 1024, trustProxy: config.trustProxy ? nearestProxyOnly : false, forceCloseConnections: true });
+  const app = Fastify({ logger: false, bodyLimit: 64 * 1024, trustProxy: config.trustProxy ? nearestProxyOnly : false, forceCloseConnections: true, requestTimeout: SLOWEST_REQUEST_MS });
   await app.register(cookie);
-  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_CHUNK }, (_req, b, done) => done(null, b));
 
   const NOT_AT_HAND = 'The place where recordings are kept is not connected. Check the disk or network share, then try again.';
   const canRecord = async () => !(await storage.check()) ? NOT_AT_HAND
@@ -66,7 +71,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   const ice = new Ice(config, log);
   const studio = new Studio(app.server, db, config, { onStop: (id) => packs.schedule(id), canRecord, ice: (id) => ice.for(id) });
 
-  const edits = new Edits(db, storage, (id) => studio.changed(id), log);
+  const edits = new Edits(db, storage, config.minFreeBytes, (id) => studio.changed(id), log);
 
   const wsUrl = config.publicUrl.replace(/^http/, 'ws');
   const csp = [
@@ -118,6 +123,10 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   const ownTrack = (who: ParticipantRow, id: string) =>
     db.get<TrackRow>('SELECT * FROM tracks WHERE id = ? AND participant_id = ?', id, who.id) ?? fail(404, 'That track does not exist.');
 
+  const requireOurPage = (req: FastifyRequest) => {
+    if (!config.origins.includes(req.headers.origin ?? '')) fail(403, `This request did not come from the studio. Open it at ${config.publicUrl}`);
+  };
+
   const signIn = (req: FastifyRequest, reply: FastifyReply, hostId: string) => {
     const token = newToken();
     db.run('DELETE FROM logins WHERE expires_at < ?', Date.now());
@@ -138,7 +147,8 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
 
   app.post<{ Body: { token: string; name: string; email: string; password: string } }>('/api/setup',
     { schema: body({ token: str(200), name: str(80), email: str(200, 3), password: str(200, 12) }) }, async (req, reply) => {
-      if (!loginLimit.allow(`setup:${req.ip}`)) fail(429, 'Too many attempts. Wait 15 minutes and try again.');
+      requireOurPage(req);
+      if (!loginLimit.allow(`setup:${addressKey(req.ip)}`)) fail(429, 'Too many attempts. Wait 15 minutes and try again.');
       if (!needsSetup()) fail(409, 'This studio is already set up. Sign in instead.');
       if (!safeEqual(req.body.token, setupToken)) fail(403, 'That setup code is not right. Use the latest one in the server’s log.');
       const hash = await hashPassword(req.body.password);
@@ -153,7 +163,8 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
 
   const decoy = await hashPassword(newToken());
   app.post<{ Body: { email: string; password: string } }>('/api/login', { schema: body({ email: str(200), password: str(200) }) }, async (req, reply) => {
-    if (!loginLimit.allow(`login:${req.ip}`)) fail(429, 'Too many attempts. Wait 15 minutes and try again.');
+    requireOurPage(req);
+    if (!loginLimit.allow(`login:${addressKey(req.ip)}`)) fail(429, 'Too many attempts. Wait 15 minutes and try again.');
     const host = db.get<HostRow>('SELECT * FROM hosts WHERE email = ?', req.body.email.trim());
     // Do the same work for an unknown address, so timing does not reveal who has an account.
     const ok = await checkPassword(req.body.password, host?.password_hash ?? decoy);
@@ -229,8 +240,12 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   });
   app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req) => {
     const s = ownSession(req, req.params.id);
+    if (!(await storage.check())) fail(503, NOT_AT_HAND);
     studio.kickSession(s.id);
+    // Files first. If they cannot be deleted, the session stays in the list, so that nobody believes they are gone.
+    await storage.remove(storage.sessionDir(s.id));
     db.run('DELETE FROM sessions WHERE id = ?', s.id);
+    // A piece that was arriving meanwhile may have made the folder again.
     await storage.remove(storage.sessionDir(s.id));
     return { ok: true };
   });
@@ -255,7 +270,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     return enter(s.id, 'host', requireHost(req).name, null);
   });
   const invited = (req: FastifyRequest, token: string) => {
-    if (!joinLimit.allow(req.ip)) fail(429, 'Too many attempts. Wait 15 minutes and try again.');
+    if (!joinLimit.allow(addressKey(req.ip))) fail(429, 'Too many attempts. Wait 15 minutes and try again.');
     return db.get<SessionRow & { host_name: string }>(
       'SELECT s.*, h.name AS host_name FROM sessions s JOIN hosts h ON h.id = s.host_id WHERE s.guest_token = ?', token)
       ?? fail(404, 'This invitation link no longer works. Ask your host for a new one.');
@@ -305,6 +320,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     if (!take) return fail(404, 'That recording does not exist.');
     // The start time comes from the guest's browser. Outside the take it would put sound hours from where it belongs.
     if (b.startedAt < take.started_at - 60_000 || b.startedAt > (take.stopped_at ?? Date.now()) + 60_000) fail(400, 'The start time is outside the recording.');
+    if (who.removed_at && who.removed_at < Date.now() - LATE_TRACK_MS) fail(403, 'The host has removed you from this session.');
     const count = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tracks WHERE take_id = ? AND participant_id = ?', take.id, who.id)!.n;
     if (count >= 200) fail(429, 'Too many tracks in this recording.');
     db.tx(() => {
@@ -321,26 +337,44 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
 
   const usedBytes = (trackId: string) => db.get<{ b: number | null }>('SELECT SUM(bytes) AS b FROM chunks WHERE track_id = ?', trackId)!.b ?? 0;
 
-  app.put<{ Params: { id: string; seq: string }; Body: Buffer }>('/api/studio/tracks/:id/chunks/:seq', async (req) => {
-    const who = requireParticipant(req);
-    const track = ownTrack(who, req.params.id);
-    const seq = Number(req.params.seq);
-    if (!Number.isInteger(seq) || seq < 0 || seq > 1_000_000 || !Buffer.isBuffer(req.body) || !req.body.length) return fail(400, 'That is not a valid piece of a recording.');
-    const digest = sha256(req.body);
-    if (req.headers['x-sha256'] !== digest) fail(422, 'The piece arrived damaged. Send it again.');
-    const have = db.get<{ sha256: string }>('SELECT sha256 FROM chunks WHERE track_id = ? AND seq = ?', track.id, seq);
-    if (have) return have.sha256 === digest ? { ok: true } : fail(409, 'A different piece is already stored there.');
-    if (track.status !== 'receiving') fail(409, 'This track is already complete.');
-    if (usedBytes(track.id) + req.body.length > config.maxTrackBytes) fail(413, 'This track is larger than the server allows.');
-    // Recording stops being possible well before the disk is full; uploads may use the last of the margin.
-    // Not a final answer, so the browser keeps its copy and tries again.
-    if (!(await storage.check())) fail(503, NOT_AT_HAND);
-    if ((await storage.freeBytes()) < Math.min(config.minFreeBytes, 1e9) + req.body.length) fail(507, 'The server is out of disk space.');
-    const take = db.get<TakeRow>('SELECT * FROM takes WHERE id = ?', track.take_id)!;
-    await storage.writePart(storage.partsDir(take.session_id, take.id, track.id), seq, req.body);
-    db.run('INSERT OR IGNORE INTO chunks (track_id, seq, bytes, sha256) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tracks WHERE id = ?)',
-      track.id, seq, req.body.length, digest, track.id);
-    return { ok: true };
+  const sending = new Map<string, number>();
+  // A scope of its own: only here does the studio accept large pieces, and only once it knows who is sending.
+  await app.register(async (uploads) => {
+    uploads.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_CHUNK }, (_req, b, done) => done(null, b));
+    uploads.put<{ Params: { id: string; seq: string }; Body: Buffer }>('/api/studio/tracks/:id/chunks/:seq', {
+      onRequest: async (req, reply) => {
+        const who = requireParticipant(req);
+        ownTrack(who, req.params.id);
+        const now = sending.get(who.id) ?? 0;
+        if (now >= MAX_SENDING) fail(503, 'Too many pieces at once. Send this one again.');
+        sending.set(who.id, now + 1);
+        reply.raw.once('close', () => {
+          const left = sending.get(who.id)! - 1;
+          if (left) sending.set(who.id, left);
+          else sending.delete(who.id);
+        });
+      },
+    }, async (req) => {
+      const who = requireParticipant(req);
+      const track = ownTrack(who, req.params.id);
+      const seq = Number(req.params.seq);
+      if (!Number.isInteger(seq) || seq < 0 || seq > 1_000_000 || !Buffer.isBuffer(req.body) || !req.body.length) return fail(400, 'That is not a valid piece of a recording.');
+      const digest = sha256(req.body);
+      if (req.headers['x-sha256'] !== digest) fail(422, 'The piece arrived damaged. Send it again.');
+      const have = db.get<{ sha256: string }>('SELECT sha256 FROM chunks WHERE track_id = ? AND seq = ?', track.id, seq);
+      if (have) return have.sha256 === digest ? { ok: true } : fail(409, 'A different piece is already stored there.');
+      if (track.status !== 'receiving') fail(409, 'This track is already complete.');
+      if (usedBytes(track.id) + req.body.length > config.maxTrackBytes) fail(413, 'This track is larger than the server allows.');
+      // Recording stops being possible well before the disk is full; uploads may use the last of the margin.
+      // Not a final answer, so the browser keeps its copy and tries again.
+      if (!(await storage.check())) fail(503, NOT_AT_HAND);
+      if ((await storage.freeBytes()) < Math.min(config.minFreeBytes, 1e9) + req.body.length) fail(507, 'The server is out of disk space.');
+      const take = db.get<TakeRow>('SELECT * FROM takes WHERE id = ?', track.take_id)!;
+      await storage.writePart(storage.partsDir(take.session_id, take.id, track.id), seq, req.body);
+      db.run('INSERT OR IGNORE INTO chunks (track_id, seq, bytes, sha256) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tracks WHERE id = ?)',
+        track.id, seq, req.body.length, digest, track.id);
+      return { ok: true };
+    });
   });
 
   const missing = (trackId: string, total: number) => {
@@ -352,6 +386,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
 
   app.post<{ Params: { id: string }; Body: { totalChunks: number; marks: ClockMark[] } }>('/api/studio/tracks/:id/finish', {
     bodyLimit: 4 * 1024 * 1024,
+    onRequest: async (req) => void ownTrack(requireParticipant(req), req.params.id),
     schema: body({
       totalChunks: { type: 'integer', minimum: 0, maximum: 1_000_000 },
       marks: { type: 'array', maxItems: 50_000, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } } },
