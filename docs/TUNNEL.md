@@ -11,6 +11,8 @@ This guide uses Cloudflare Tunnel, because it is free and lets you use your own 
 - A domain name. Any will do, and a new one costs about £10 a year
 - A free [Cloudflare account](https://dash.cloudflare.com/sign-up), with that domain added to it. Cloudflare walks you through this. If you buy the domain from Cloudflare, it is done already
 
+**One tunnel for each studio.** If you run a studio on your Mac and another on a server, make a tunnel and an address for each. If two computers use the same token, Cloudflare shares visitors between them, so guests and uploads can land in the wrong studio.
+
 ## 1. Make the tunnel
 
 1. In the Cloudflare dashboard, open **Networking**, then **Tunnels**, and select **Create Tunnel**.

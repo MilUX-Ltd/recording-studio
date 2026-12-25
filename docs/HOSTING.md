@@ -174,7 +174,7 @@ docker compose run --rm --no-deps -T --entrypoint tar app -xzf - -C /data < stud
 docker compose run --rm --no-deps -T --entrypoint tar app -xf - -C /recordings < studio-recordings.tar
 ```
 
-Then start it as usual. Your old password works, and there is no setup code.
+If you use a tunnel, stop the old studio's tunnel first, because two cannot share one. Then start it as usual. Your old password works, and there is no setup code.
 
 ### Move to another computer
 
@@ -208,6 +208,7 @@ Delete sessions you have finished with. The studio refuses to start recording wh
 
 | What you see | Likely cause |
 |---|---|
+| Guests sometimes get "This invitation link no longer works", or you are asked to sign in again and again | Two computers may be using the same tunnel token. [Each studio needs its own](TUNNEL.md) |
 | People cannot see or hear each other | The relay ports are closed, or a home set-up has no relay. Recording still works. See [the tunnel guide](TUNNEL.md#if-a-guest-cannot-see-or-hear-you) or the ports above |
 | The browser never asks for the camera | The page is not on HTTPS, or was blocked earlier. Select the icon beside the web address |
 | "Permission denied" in the log | User 1000 cannot write to the recordings folder |
