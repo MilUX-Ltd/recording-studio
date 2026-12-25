@@ -28,6 +28,7 @@
 | The server stops and returns during a recording | `e2e/restart.e2e.ts` |
 | Half-finished Mac app settings cannot stop the studio, and each way an address can fail has its own advice | `test/mac-app.test.ts` |
 | The Mac app leads a new person to a working recording, takes them through their own address, keeps guests' links when other settings change, and hides secrets | `mac/test/app.e2e.ts`, on the packaged app each time GitHub builds it |
+| The version is the same everywhere it is written | `test/version.test.ts` |
 | Only a later version counts as an update | `test/mac-updates.test.ts` |
 | Updates are offered only while the studio is off, and a copy that cannot update itself says where to get the new one | `mac/test/app.e2e.ts` |
 | The release script signs an app, and an installed copy downloads a newer one, replaces itself and opens again | `mac/test/update.e2e.ts`, on GitHub's Mac with a made-up certificate. Apple's approval is checked only in a real release |

@@ -1,6 +1,6 @@
 # 10. One owner, and other hosts with their own recordings
 
-Status: accepted. Version 0.1.0.
+Status: accepted. Version 0.2.0.
 
 ## Decision
 

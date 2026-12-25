@@ -41,7 +41,7 @@ A stranger who finds the site. An AI tool that has been misled. Someone who gets
 | Tokens in logs | Request logging is off, and pages send no referrer | Review |
 | The relay used to reach a private network | coturn refuses private addresses and TCP, and needs credentials that expire | Review |
 
-## Known gaps in 0.1.0
+## Known gaps in 0.2.0
 
 - The relay can send to the server's own public address, because two guests who both need the relay meet there. Do not rely on a firewall rule that trusts the server's own address.
 - A guest can upload up to `MAX_TRACK_GB` for each track. Watch the disk if you invite people you do not know.

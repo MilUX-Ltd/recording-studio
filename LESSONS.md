@@ -58,6 +58,6 @@ Stopping a recording removed a form from the control bar, which slid Start under
 
 A Mac that looks up a name before it exists is told "no such name", and can remember that for half an hour. The app's own check of a new tunnel address would have caused the fault it was looking for. `mac/reach.ts` asks 1.1.1.1 directly, and only uses the Mac's usual lookup once the name exists.
 
-## "Complete" makes the guest's browser delete its copy (0.1.0)
+## "Complete" makes the guest's browser delete its copy (0.2.0)
 
 When the host chose **Use what has arrived**, the server marked the track as finished. If the guest came back later, it answered "complete", and their browser deleted the part that had never been sent. The server had also deleted any pieces from after the gap. Nothing may tell the browser that a track is complete unless every piece is on the server. Found by reading, when an assistant followed the set-up skills and asked what the button did.

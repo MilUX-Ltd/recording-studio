@@ -2,9 +2,25 @@
 
 Versions follow [Semantic Versioning](https://semver.org). What counts as the public interface is in [CONTEXT.md](CONTEXT.md).
 
-## 0.1.0, unreleased
+## 0.2.0, unreleased
 
-First version.
+Everything from 0.1.0 is kept when you update. The first account becomes the owner.
+
+Added:
+
+- Settings in the studio: recordings with their size, download and delete, free space, AI tools, and what the installer chose.
+- Accounts for other people. The owner invites them, resets a password or removes them. Each sees only their own recordings.
+- The owner turns AI tools on and off in Settings. `AI_TOOLS` still decides it if you set it.
+- Downloads include finished episodes.
+
+Fixed:
+
+- If the host goes ahead without the end of someone's recording, and that person comes back, the rest still uploads and the recording is made again in full. Before, their browser deleted the part that had not been sent.
+- The top bar fits on a phone.
+
+## 0.1.0, 25 December 2026
+
+First version. It was a test version and was not published.
 
 - Hosts sign in and create sessions. Guests join with a link and must agree to be recorded.
 - Green room to choose and check a camera and microphone.
@@ -18,11 +34,7 @@ First version.
 - Transcripts by themselves, on this computer, on your own speech server or by a service.
 - Recordings can be kept on another disk or a NAS.
 - Hosts choose the words guests agree to.
-- Optional connection for AI tools, over MCP, with skills for recording and editing. Off until the owner turns it on.
-- If the host goes ahead without the end of someone's recording, and that person comes back, the rest still uploads and the recording is made again in full.
-- Settings in the studio: recordings with their size, download and delete, free space, AI tools, and what the installer chose.
-- Accounts for other people. The owner invites them, resets a password or removes them. Each sees only their own recordings. When a studio is updated, its first account becomes the owner.
-- Downloads include finished episodes.
+- Optional connection for AI tools, over MCP, with skills for recording and editing. Off by default.
 - Finished episodes made and played in the studio.
 - Command-line tools to download, transcribe, check, preview and render an edit.
 - The Mac app leads you to a first test recording, then helps you add guests, transcripts and an AI assistant one at a time. It connects to Cloudflare as soon as you paste the command, and checks from outside that guests can get in.
