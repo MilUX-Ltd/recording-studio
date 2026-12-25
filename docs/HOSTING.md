@@ -26,18 +26,18 @@ cp .env.example .env
 
 ## Home server
 
-1. Make a tunnel, following [steps 1 and 2 of the tunnel guide](TUNNEL.md). Use `http://app:3000` as the service URL.
-2. Put these in `.env`:
+1. Put these in `.env`. You add the token in the next step.
 
    ```sh
    DOMAIN=studio.example.com
-   TUNNEL_TOKEN=<your tunnel token>
+   TUNNEL_TOKEN=
    # Finds a direct route for the call. Your own relay cannot run behind a tunnel, so these replace it.
    TURN_URLS=
    STUN_URLS=stun:stun.cloudflare.com:3478
    ```
 
-3. Start it:
+2. Follow [steps 1 to 3 of the tunnel guide](TUNNEL.md#1-make-the-tunnel). They give you the token, connect the tunnel and give it your address. Use `http://app:3000` as the service URL. Cloudflare's page only lets you go on once the tunnel is connected, so do them in order.
+3. Start the studio:
 
    ```sh
    docker compose --profile tunnel up -d app tunnel
@@ -45,7 +45,7 @@ cp .env.example .env
    ```
 
 4. Open `https://<your domain>/setup` and enter the setup code from the log. This makes your account.
-5. [Test it from outside](TUNNEL.md#4-test-it-from-outside), then read [before you invite anyone](#before-you-invite-anyone). If guests cannot see or hear you, add [Cloudflare's relay](TUNNEL.md#if-a-guest-cannot-see-or-hear-you).
+5. [Test it from outside](TUNNEL.md#5-test-it-from-outside), then read [before you invite anyone](#before-you-invite-anyone). If guests cannot see or hear you, add [Cloudflare's relay](TUNNEL.md#if-a-guest-cannot-see-or-hear-you).
 6. To download recordings, do not go through the tunnel. From your own computer, run `ssh -L 3000:localhost:3000 you@your-server`, leave it open, and go to <http://localhost:3000>. It is faster, and Cloudflare's free service is not meant for large files.
 
 ## Cloud server
