@@ -226,3 +226,38 @@ test('a 4K camera is recorded in 4K', async ({ browser }) => {
   const v = manifest.video.find((x) => x.participant === 'gus')!;
   expect([v.width, v.height]).toEqual([3840, 2160]);
 });
+
+test('no page has an accessibility fault that a checker can find', async ({ browser }) => {
+  const { url, invite } = await newSession('Access');
+  // The checker is injected into the page, which our content security policy would rightly refuse.
+  const context = await browser.newContext({ bypassCSP: true, permissions: ['camera', 'microphone'], baseURL: 'http://localhost:3210' });
+  await modest(context);
+  await context.addCookies(await host.cookies());
+  const p = await context.newPage();
+  const checker = readFileSync(join(import.meta.dirname, '../node_modules/axe-core/axe.min.js'), 'utf8');
+  const check = async (name: string) => {
+    await p.evaluate(checker);
+    const faults = await p.evaluate(async () => {
+      const { axe } = window as unknown as { axe: { run(o: object): Promise<{ violations: { id: string; nodes: { html: string }[] }[] }> } };
+      return (await axe.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' ')}`);
+    });
+    expect(faults, name).toEqual([]);
+  };
+  await p.goto('/');
+  await expect(p.getByLabel('New session')).toBeVisible();
+  await check('sessions');
+  await p.goto(url);
+  await expect(p.getByLabel('Invitation link')).toBeVisible();
+  await check('session');
+  await p.goto(invite);
+  await p.getByLabel('Your name').fill('Gus');
+  await check('join');
+  await p.getByLabel(/I agree/).check();
+  await p.getByRole('button', { name: 'Continue' }).click();
+  await expect(p.getByText('We can hear you.')).toBeVisible();
+  await check('green room');
+  await p.getByRole('button', { name: 'Enter the studio' }).click();
+  await expect(p.getByText('Not recording')).toBeVisible();
+  await check('studio');
+  await context.close();
+});

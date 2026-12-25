@@ -1,0 +1,48 @@
+# Everything on one server:        docker compose up -d
+# Recordings kept somewhere else:  see "Keep recordings at home" in docs/HOSTING.md
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://${DOMAIN:?Set DOMAIN in .env}
+      TRUST_PROXY: "true"
+      TURN_SECRET: ${TURN_SECRET:?Set TURN_SECRET in .env}
+      TURN_URLS: turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
+      STUN_URLS: stun:${DOMAIN}:3478
+      MAX_PARTICIPANTS: ${MAX_PARTICIPANTS:-6}
+      MIN_FREE_GB: ${MIN_FREE_GB:-5}
+    volumes:
+      - ${RECORDINGS:-recordings}:/data
+    ports:
+      - ${APP_BIND:-127.0.0.1}:3000:3000
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # Gets and renews the HTTPS certificate by itself.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      APP_UPSTREAM: ${APP_UPSTREAM:-app:3000}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    ports: ["80:80", "443:443", "443:443/udp"]
+
+  # Relays the call for guests whose network blocks direct connections. It cannot see or hear anything: calls are encrypted end to end.
+  turn:
+    image: coturn/coturn:4.7
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ["/bin/sh", "/turn.sh"]
+    environment:
+      DOMAIN: ${DOMAIN}
+      TURN_SECRET: ${TURN_SECRET}
+    volumes:
+      - ./deploy/turn.sh:/turn.sh:ro
+
+volumes:
+  recordings:
+  caddy:
