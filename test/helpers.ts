@@ -59,12 +59,12 @@ export async function upload(s: TestStudio, token: string, trackId: string, meta
   return (await s.call('POST', `/api/studio/tracks/${trackId}/finish`, { totalChunks: seq, marks }, bearer(token))).json();
 }
 
-/** Real media made by ffmpeg, shaped like what a browser sends. */
+/** Real media made by ffmpeg, shaped like what a browser sends. MEDIA_FFMPEG names one to use for this when the one under test is cut down. */
 export function media(args: string[], ext: string): Buffer {
   const dir = mkdtempSync(join(tmpdir(), 'studio-media-'));
   try {
     const file = join(dir, `out.${ext}`);
-    execFileSync('ffmpeg', ['-loglevel', 'error', '-nostdin', ...args, file]);
+    execFileSync(process.env.MEDIA_FFMPEG ?? 'ffmpeg', ['-loglevel', 'error', '-nostdin', ...args, file]);
     return readFileSync(file);
   } finally {
     rmSync(dir, { recursive: true, force: true });

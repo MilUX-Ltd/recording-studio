@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -294,6 +295,30 @@ test('a 4K camera is recorded in 4K', async ({ browser }) => {
   const { manifest } = await packOf(url, 'big');
   const v = manifest.video.find((x) => x.participant === 'gus')!;
   expect([v.width, v.height]).toEqual([3840, 2160]);
+});
+
+test('a host connects an AI tool after seeing what it may do, and can disconnect it', async ({ request }) => {
+  const redirect_uri = 'http://localhost:3210/healthz';
+  const { client_id } = await (await request.post('/oauth/register', { data: { client_name: 'Test Assistant', redirect_uris: [redirect_uri] } })).json();
+  const verifier = 'v'.repeat(43);
+  const code_challenge = createHash('sha256').update(verifier).digest('base64url');
+  await page.goto(`/connect?${new URLSearchParams({ client_id, redirect_uri, code_challenge, code_challenge_method: 'S256', response_type: 'code', state: 'xyz' })}`);
+  await expect(page.getByRole('heading', { name: 'Connect “Test Assistant”?' })).toBeVisible();
+  await expect(page.getByText('this computer', { exact: true })).toBeVisible();
+  await shot(page, 'connect-approve');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.waitForURL(/healthz\?code=/);
+  const back = new URL(page.url()).searchParams;
+  expect(back.get('state')).toBe('xyz');
+  const keys = await (await request.post('/oauth/token', { form: { grant_type: 'authorization_code', code: back.get('code')!, client_id, redirect_uri, code_verifier: verifier } })).json();
+  expect(keys.token_type).toBe('Bearer');
+  await page.goto('/');
+  await page.getByRole('link', { name: 'AI tools' }).click();
+  await expect(page.getByText('Test Assistant')).toBeVisible();
+  await shot(page, 'connect');
+  await page.getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
+  await expect(page.getByText('No tools are connected.')).toBeVisible();
 });
 
 test('no page has an accessibility fault that a checker can find', async ({ browser }) => {

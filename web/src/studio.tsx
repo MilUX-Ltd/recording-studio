@@ -246,7 +246,7 @@ export function StudioRoom(props: { token: string; name: string; local: Local; i
           <div class="tile" key={p.id} data-testid="peer"><Video stream={client.links.get(p.id)?.camera ?? null} label={`${p.name}’s camera`} />{caption(p)}</div>
         ))}
       </div>
-      {!s.peers.length && <p class="muted">{isHost ? 'Nobody else is here yet. Copy the invitation and send it to your guests.' : 'Your host is not here yet. Stay on this page and they will appear.'}</p>}
+      {!s.peers.length && !recorded && <p class="muted">{isHost ? 'Nobody else is here yet. Copy the invitation and send it to your guests.' : 'Your host is not here yet. Stay on this page and they will appear.'}</p>}
       {!isHost && recorded && !s.take && !uploads.busy && <p role="status">Your recording is uploaded. You can leave whenever your host is ready.</p>}
       {s.take && s.marked.length > 0 && <p class="muted" role="status">Marked “{s.marked.at(-1)!.label}” at <span class="mono">{clock(s.marked.at(-1)!.at)}</span></p>}
       {isHost && !s.take && waiting.length > 0 && <p class="muted">Still uploading: {waiting.map((p) => p.name).join(', ')}. Ask them to keep the tab open.</p>}

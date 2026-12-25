@@ -18,6 +18,7 @@ services:
       SPEECH_LANGUAGE: ${SPEECH_LANGUAGE:-en}
       # A model file only makes sense outside Docker, so without a server the choice is left to whoever edits.
       SPEECH_MODEL: ${SPEECH_SERVER:+${SPEECH_MODEL:-}}
+      AI_TOOLS: ${AI_TOOLS:-false}
       MAX_PARTICIPANTS: ${MAX_PARTICIPANTS:-6}
       MIN_FREE_GB: ${MIN_FREE_GB:-5}
     volumes:

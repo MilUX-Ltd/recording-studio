@@ -12,7 +12,7 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/data NODE_OPTIONS=--dis
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY server ./server
-COPY tools/speech.ts ./tools/speech.ts
+COPY tools ./tools
 COPY docs/EDITING.md ./docs/EDITING.md
 COPY --from=web /app/web/dist ./web/dist
 RUN mkdir /data /recordings && chown node:node /data /recordings

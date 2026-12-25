@@ -86,7 +86,7 @@ function Sessions() {
         const title = field(e.currentTarget, 'title');
         void create.run(async () => go(`/sessions/${(await api<{ id: string }>('POST', '/api/sessions', { title })).id}`));
       }}>
-        <label>Name your next session<input name="title" required maxLength={120} placeholder="Conversation with Sam" /><span class="hint">Guests see this name.</span></label>
+        <label>Name your next session. Guests see this name.<input name="title" required maxLength={120} placeholder="Conversation with Sam" /></label>
         <button class="primary" disabled={create.busy}>Create session</button>
       </form>
       <Problem>{create.error || error}</Problem>
@@ -130,7 +130,7 @@ function Take({ take, reload }: { take: TakeView; reload: () => void }) {
             {take.tracks.map((t) => (
               <tr key={t.id}>
                 <td>{t.person}</td><td>{KIND[t.kind]}</td>
-                <td class="mono">{t.width ? `${t.width} × ${t.height}, ${Math.round(t.fps ?? 0)} fps` : 'Full quality sound'}</td><td class="mono">{size(t.bytes)}</td>
+                <td class={t.width ? 'mono' : ''}>{t.width ? `${t.width} × ${t.height}, ${Math.round(t.fps ?? 0)} fps` : 'Full quality sound'}</td><td class="mono">{size(t.bytes)}</td>
                 <td>{t.status === 'ready' ? 'Safe on the server' : t.status === 'failed' ? `Did not work. ${t.error}`
                   : t.status === 'uploaded' ? 'Preparing' : t.totalChunks ? `Uploading, ${t.chunks} of ${t.totalChunks}` : 'Uploading'}</td>
               </tr>
@@ -272,7 +272,7 @@ function Approve() {
         <li>delete anything, or change your settings or password</li>
         <li>join the studio, or hear or watch your recordings, beyond still pictures from an edit</li>
       </ul>
-      <p class="hint">Transcripts and pictures from your edits are sent to the company that runs the tool. Check that your guests would be happy with that.</p>
+      <p class="hint">Transcripts and pictures from your edits go to whoever runs the tool, unless it runs on your own computer. Check that your guests would be happy with that.</p>
       <Problem>{error}</Problem>
       <div class="actions">
         <button type="button" class="primary" disabled={busy} onClick={() => decide('allow')}>Connect</button>
@@ -306,7 +306,7 @@ function AiTools() {
       <h2>Connected tools</h2>
       {data.connected.length ? (
         <ul class="list">{data.connected.map((c) => (
-          <li key={c.id}><strong>{c.name}</strong> <span class="muted">Last used {day.format(c.usedAt)}.</span>{' '}
+          <li key={c.id}><strong>{c.name}</strong><span class="muted">Last used {day.format(c.usedAt)}.</span>
             <button type="button" class="quiet" onClick={async () => await ask(`Disconnect ${c.name}?`, 'It stops working straight away. You can connect it again later.', 'Disconnect', 'Keep it') && act.run(() => api('DELETE', `/api/ai-tools/${c.id}`).then(load))}>Disconnect</button></li>
         ))}</ul>
       ) : <p>No tools are connected.</p>}

@@ -9,6 +9,15 @@ const electron = createRequire(import.meta.url)('electron') as unknown as string
 const shots = process.env.SHOTS;
 let app: ElectronApplication;
 let win: Page;
+
+/** A picture for the guides, without this computer's own folder in it. The app reads that text back, so it is put back after. */
+async function photo(name: string) {
+  if (!shots) return;
+  const folder = win.locator('#recordings');
+  const real = await folder.evaluate((e) => { const was = e.textContent; e.textContent = '/Users/holly/Movies/Recording Studio'; return was; });
+  await win.screenshot({ path: join(shots, name), fullPage: true });
+  await folder.evaluate((e, was) => { e.textContent = was; }, real);
+}
 let home: string;
 
 const launch = async () => {
@@ -32,11 +41,11 @@ test.afterEach(async () => {
 test('the app starts a studio that works, using only what is inside the app, and stops it again', async () => {
   await launch();
   await expect(win.getByRole('heading', { name: 'The studio is off' })).toBeVisible();
-  if (shots) await win.screenshot({ path: join(shots, 'app-off.png'), fullPage: true });
+  await photo('app-off.png');
   await win.getByRole('button', { name: 'Start the studio' }).click();
   await expect(win.getByRole('heading', { name: 'The studio is on' })).toBeVisible();
   await expect(win.getByRole('button', { name: 'Choose a folder' })).toBeDisabled();
-  if (shots) await win.screenshot({ path: join(shots, 'app-on.png'), fullPage: true });
+  await photo('app-on.png');
 
   // What the "Open the studio" button opens, caught before it reaches a real browser.
   await app.evaluate(({ shell }) => {
@@ -74,9 +83,8 @@ test('the app starts a studio that works, using only what is inside the app, and
   await expect(win.getByRole('heading', { name: 'The studio is on' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Stop recording' }).click();
-  page.on('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Leave' }).click();
-  await page.getByRole('button', { name: 'Go to the recordings' }).click();
+  await page.getByRole('button', { name: 'See your recordings' }).click();
   await expect(page.getByRole('link', { name: /Download everything/ })).toBeVisible({ timeout: 60_000 });
   await browser.close();
   expect(existsSync(join(home, 'Videos/Recording Studio/sessions'))).toBe(true);
@@ -96,7 +104,7 @@ test('settings are kept, secrets are never shown again, and mistakes are explain
   await win.getByText('Yes, made by another computer').click();
   await win.getByLabel('Address', { exact: true }).fill('http://192.0.2.10:8080');
   await win.getByLabel('Address', { exact: true }).blur();
-  if (shots) await win.screenshot({ path: join(shots, 'app-own-address.png'), fullPage: true });
+  await photo('app-own-address.png');
   await app.close();
   expect(readFileSync(join(home, 'app/settings.json'), 'utf8')).not.toContain('eyJ');
   await launch();
