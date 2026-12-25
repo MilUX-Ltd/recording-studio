@@ -2,7 +2,15 @@
 
 Versions follow [Semantic Versioning](https://semver.org). What counts as the public interface is in [CONTEXT.md](CONTEXT.md).
 
-## 0.3.0, unreleased
+## 1.0.0, 26 December 2026
+
+The first public version. It has everything below. From here, a change that breaks something you rely on raises the first number.
+
+- The Mac app can be downloaded, signed by MilUX Ltd and checked by Apple.
+
+## 0.3.0, 25 December 2026
+
+A test version. It was not published.
 
 Added:
 
@@ -10,7 +18,9 @@ Added:
 - `deploy/studio.sh` turns a server on and off, refuses to stop one that is busy, and says why guests cannot get in.
 - Every skill carries a version.
 
-## 0.2.0, unreleased
+## 0.2.0, 25 December 2026
+
+A test version. It was not published.
 
 Everything from 0.1.0 is kept when you update. The first account becomes the owner.
 

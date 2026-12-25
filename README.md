@@ -6,7 +6,7 @@ You send a link. Your guests open it in Chrome, check their camera and join. The
 
 ![Two people being recorded in the studio, with their picture quality, a "Recorded safely" label and the recording controls](docs/images/studio-recording.png)
 
-Status: 0.3.0, an early version. Do a test recording before you rely on it.
+Status: 1.0.0, the first public version. It is new, so do a test recording before you rely on it.
 
 ## Why it is good at this
 
