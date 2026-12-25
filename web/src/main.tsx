@@ -99,7 +99,13 @@ function Sessions() {
             </li>
           ))}
         </ul>
-      ) : <p>No sessions yet. Name one to get a link for your guests.</p>)}
+      ) : (
+        <section class="card">
+          <h2>New here? Try it on your own first</h2>
+          <p>Record yourself for a minute and watch it back. You need no guests, and you can delete it afterwards.</p>
+          <button type="button" class="primary" disabled={create.busy} onClick={() => create.run(async () => go(`/studio/${(await api<{ id: string }>('POST', '/api/sessions', { title: 'Test recording' })).id}`))}>Make a test recording</button>
+        </section>
+      ))}
       {data?.freeBytes === null && <p class="notice" role="alert">The studio cannot find your recordings. Connect the disk or network drive that holds them. You cannot record until it is back.</p>}
       {data?.freeBytes != null && <p class="muted">{size(data.freeBytes)} free for recordings. One person in 4K needs about 13 GB an hour, or 6 GB in 1080p.</p>}
     </main>
@@ -208,7 +214,9 @@ function Session({ id }: { id: string }) {
       <h1>{data.title}</h1>
       <section class="card">
         <h2>Invite your guests</h2>
-        <p>Send everyone this link. They need Chrome on a computer, and headphones if they have them.</p>
+        {/^http:\/\/localhost[:/]/.test(data.guestUrl)
+          ? <p class="notice">This link only works on this computer. To invite people elsewhere, give your studio a web address first. In the Mac app, select Invite guests.</p>
+          : <p>Send everyone this link. They need Chrome on a computer, and headphones if they have them.</p>}
         <div class="row">
           <input readOnly aria-label="Invitation link" value={data.guestUrl} onFocus={(e) => e.currentTarget.select()} />
           <CopyButton text={data.guestUrl}>Copy link</CopyButton>

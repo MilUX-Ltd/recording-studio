@@ -7,7 +7,7 @@ asar: false
 npmRebuild: false
 afterPack: scripts/sign-locally.cjs
 electronLanguages: [en, en_GB]
-files: [main.ts, preload.cjs, settings.ts, "window/**", package.json]
+files: [main.ts, preload.cjs, reach.ts, settings.ts, "window/**", package.json]
 extraResources:
   - { from: stage, to: studio }
   # Named separately because electron-builder leaves out folders with this name.

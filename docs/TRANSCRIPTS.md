@@ -17,7 +17,7 @@ The language is English unless you change it. `auto` detects it with whisper.cpp
 
 ## On the same computer
 
-**Mac app.** Choose **Yes, made on this Mac** and select **Download the speech model**.
+**Mac app.** Select **Set up** beside Transcripts, choose **Make them on this Mac** and select **Save**. The speech model downloads by itself.
 
 **From the code.** Install whisper.cpp (`brew install whisper-cpp`) and download a model from <https://huggingface.co/ggerganov/whisper.cpp>. `ggml-large-v3-turbo.bin` is a good choice. Then in `.env`:
 
@@ -39,7 +39,7 @@ whisper-server --model ggml-large-v3-turbo.bin --host 192.0.2.10 --port 8080 --i
 
 It has no password, so keep it on your own network.
 
-In the Mac app, choose **Yes, made by another computer**. On a server, in `.env`:
+In the Mac app, select **Set up** beside Transcripts and choose **Send them to another computer**. On a server, in `.env`:
 
 ```sh
 SPEECH_SERVER=http://192.0.2.10:8080

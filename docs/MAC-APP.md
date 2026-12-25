@@ -8,30 +8,37 @@ You need a Mac with Apple silicon (M1 or later), macOS 13.3 or later, and Google
 
 1. Download the latest `.dmg` from the [releases page](https://github.com/MilUX-Ltd/recording-studio/releases).
 2. Open it and drag Recording Studio to Applications.
-3. Open Recording Studio. If macOS says it cannot check the app, that copy was not signed. Only carry on if you trust where it came from: open **System Settings**, then **Privacy & Security**, and select **Open Anyway**.
+3. Open Recording Studio. If macOS says it cannot check the app, that copy was not signed. Only carry on if you trust where it came from: open **System Settings**, then **Privacy & Security**, and select **Open Anyway**. If it says the app is damaged, delete it and download it again.
 
 If there is no release yet, [build it yourself](#build-it-yourself).
 
 ## Your first recording
 
-![The app with the studio on](images/mac-app.png)
+![The first screen, with three steps and a Start button](images/mac-app.png)
 
-1. Choose where to keep recordings. Allow about 13 GB an hour for each person in 4K, or 6 GB in 1080p.
-2. Leave **Just me, on this Mac** chosen for now.
-3. Select **Start the studio**, then **Open the studio in Chrome**.
-4. Create your account. This is a name and password on your own Mac, not with us.
-5. Create a session, go to the studio and record yourself for a minute. The files appear on the session page.
+1. Select **Start**. The studio starts and Chrome opens.
+2. In Chrome, make your account. It is a name and password on your own Mac, not with us.
+3. Select **Make a test recording**. Check your camera and microphone, enter the studio, and record yourself for a minute.
+4. Stop, then leave the studio. Your recording appears within a minute or so.
 
-The [host guide](HOST-GUIDE.md) covers the rest.
+The app ticks off each step as you go. When all three are done, select **Carry on**.
 
-## Record with other people
+The [host guide](HOST-GUIDE.md) covers the rest of the studio.
 
-Stop the studio to change its settings.
+## Every other time
+
+![The home screen, with the studio on](images/mac-app-home.png)
+
+Select **Start the studio**, then **Open the studio in Chrome**. Below that are the things you can add. You can change them at any time. If the studio is on, it restarts by itself, and asks first if anyone is in it.
+
+## Invite guests
+
+Select **Invite guests**, then one of these:
 
 | Choice | What happens |
 |---|---|
-| **A temporary address** | Free, with no account. The address changes each time you start the studio, so send invitations on the day. If you stop before every upload has finished, your guest's link no longer works. Good for a trial |
-| **My own web address** | The same address every time, so you can invite people ahead and a guest can come back later to finish an upload. Best for real recordings. [Set it up once](TUNNEL.md), in about 15 minutes |
+| **Try it today** | A free address in one step, with no account. It changes each time you start the studio, so send invitations on the day. If you stop before every upload has finished, your guest's link no longer works. Good for a trial |
+| **Use your own address** | The same address every time, so you can invite people ahead and a guest can come back later to finish an upload. Best for real recordings. The app takes you through it in four steps, in about 15 minutes, and checks that it works. [The same steps in full](TUNNEL.md) |
 
 Both use a secure tunnel, so you open nothing on your router. [Privacy](PRIVACY.md) explains what the tunnel's provider can see.
 
@@ -41,18 +48,18 @@ Before you quit, check the session page. Quitting stops the studio for everyone.
 
 ## Transcripts
 
-**Made on this Mac** downloads a speech model once, about 570 MB, and nothing leaves your computer. **Made by another computer** sends each voice to a machine or service you name. [Transcripts](TRANSCRIPTS.md) compares them.
+Select **Set up** beside Transcripts. **Make them on this Mac** downloads a speech model once, about 570 MB, and nothing leaves your computer. **Send them to another computer** sends each voice to a machine or service you name. [Transcripts](TRANSCRIPTS.md) compares them.
 
 ## AI tools
 
-Turn on **Let AI tools connect** to run the studio by chatting. [AI tools](AI-TOOLS.md) has the steps.
+Select **Set up** beside AI assistant, then **Let AI tools connect**, to run the studio by chatting. [AI tools](AI-TOOLS.md) has the steps.
 
 ## When something is wrong
 
 | Problem | Try |
 |---|---|
 | "The folder for your recordings is not there" | Connect the disk or network drive, then start again |
-| Guests see an error page | Check that the app says the studio is on, and that they have today's address |
+| Guests see an error page | Look beside Guests in the app. It checks the address from outside, and says what to fix |
 | You and a guest cannot see each other | See [If a guest cannot see or hear you](TUNNEL.md#if-a-guest-cannot-see-or-hear-you) |
 | You forgot your password | There is no reset in the app yet. See below |
 
@@ -91,7 +98,7 @@ To use a different app identity, change `appId` in `mac/electron-builder.yml`. C
 
 ### Build it on GitHub
 
-The **Mac app** workflow builds on GitHub's own Macs. Run it from the Actions tab, or push a tag such as `v0.1.0` to make a draft release. Without secrets it makes an unsigned app. To sign, add these under Settings, Secrets and variables, Actions:
+The **Mac app** workflow builds on GitHub's own Macs. Run it from the Actions tab, or push a tag such as `v0.1.0` to make a draft release. Without secrets it makes an app that does not name who made it. To sign, add all five of these under Settings, Secrets and variables, Actions:
 
 | Secret | Holds |
 |---|---|
@@ -99,3 +106,5 @@ The **Mac app** workflow builds on GitHub's own Macs. Run it from the Actions ta
 | `MAC_CERTIFICATE_PASSWORD` | The password you gave the `.p12` |
 | `APPLE_API_KEY` | The contents of the `.p8` file |
 | `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | From the same page in App Store Connect |
+
+The workflow checks the five before it builds, and stops with the reason if one is missing, wrong or out of date. It then checks that the finished app is signed and that Apple has approved it.

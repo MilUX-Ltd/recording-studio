@@ -1,14 +1,16 @@
 // The Mac app: a window for setting the studio up, and a keeper for the programs behind it.
 // Recording happens in Chrome, which is what guests use too.
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { BrowserWindow, type UtilityProcess, app, dialog, ipcMain, powerSaveBlocker, safeStorage, shell, utilityProcess } from 'electron';
-import { MODEL, PORT, type Secrets, type Settings, defaults, environment, problems, tidyAddress, tidyToken } from './settings.ts';
+import { BrowserWindow, type UtilityProcess, app, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, shell, utilityProcess } from 'electron';
+import { reachable } from './reach.ts';
+import { MODEL, PORT, type Secrets, type Settings, defaults, environment, heal, problems, tidyAddress, tidyToken } from './settings.ts';
 
 const here = import.meta.dirname;
 const resources = app.isPackaged ? process.resourcesPath : here;
@@ -23,12 +25,18 @@ let secrets: Secrets;
 let win: BrowserWindow | null = null;
 let server: UtilityProcess | null = null;
 let tunnel: ChildProcess | null = null;
+/** What the tunnel was opened with. While that stays the same, the studio can restart behind it and guests keep their links. */
+let tunnelFor = '';
 let awake: number | null = null;
 let phase: 'off' | 'starting' | 'on' = 'off';
 let address = '';
 let problem = '';
 let fetching: number | null = null;
 let leaving = false;
+/** Whether guests can get in from outside: 'checking', 'ok', or what is wrong. */
+let reach = 'checking';
+let steps = { account: false, recorded: false };
+let chrome = true;
 /** Goes up with every start and stop, so that a slow start that has been overtaken gives up. */
 let turn = 0;
 
@@ -46,6 +54,7 @@ async function load() {
   } catch {
     // First run, or a keychain that no longer opens it. Either way the person is asked again.
   }
+  settings = heal(settings, secrets);
   if (!secrets.setupCode) {
     secrets.setupCode = randomBytes(18).toString('base64url');
     await save().catch((e) => { problem = `Your settings could not be saved: ${e instanceof Error ? e.message : String(e)}. The studio still works until you quit.`; });
@@ -57,8 +66,13 @@ async function save() {
   await writeFile(join(HOME, 'secrets.bin'), await safeStorage.encryptStringAsync(JSON.stringify(secrets)), { mode: 0o600 });
 }
 
+/** "Movies/Recording Studio" says more than the whole path. */
+function folderName() {
+  const inside = relative(homedir(), settings.recordings);
+  return inside.startsWith('..') ? settings.recordings : inside;
+}
 const state = () => ({
-  settings, phase, address, problem, fetching, modelReady: existsSync(modelFile()),
+  settings, phase, address, problem, reach, steps, chrome, fetching, folderName: folderName(), modelReady: existsSync(modelFile()),
   has: { tunnelToken: Boolean(secrets.tunnelToken), relayToken: Boolean(secrets.relayToken), speechKey: Boolean(secrets.speechKey) },
 });
 const tell = () => win?.webContents.send('state', state());
@@ -82,23 +96,61 @@ async function start() {
     // Only make the usual folder. A missing disk or network share must not be replaced by an empty folder of the same name.
     if (settings.recordings === defaults(app.getPath('videos')).recordings) await mkdir(settings.recordings, { recursive: true });
     if (!existsSync(settings.recordings)) throw new Error('The folder for your recordings is not there. Connect the disk or network share, then try again.');
-    address = LOCAL;
-    if (settings.reach === 'temporary') address = await temporaryTunnel();
-    if (settings.reach === 'own') {
-      address = tidyAddress(settings.address);
-      watchTunnel(spawn(join(BIN, 'cloudflared'), ['tunnel', '--no-autoupdate', 'run'], { env: { ...process.env, TUNNEL_TOKEN: secrets.tunnelToken }, stdio: ['ignore', 'ignore', 'pipe'] }));
+    if (!tunnel) {
+      address = LOCAL;
+      tunnelFor = tunnelKey();
+      if (settings.reach === 'temporary') address = await temporaryTunnel();
+      if (settings.reach === 'own') {
+        address = tidyAddress(settings.address);
+        watchTunnel(spawn(join(BIN, 'cloudflared'), ['tunnel', '--no-autoupdate', 'run'], { env: { ...process.env, TUNNEL_TOKEN: secrets.tunnelToken }, stdio: ['ignore', 'ignore', 'pipe'] }));
+      }
     }
     if (mine !== turn) return;
     await startServer();
     if (mine !== turn) return;
     awake ??= powerSaveBlocker.start('prevent-app-suspension');
     phase = 'on';
+    void watchSteps(mine);
+    if (settings.reach !== 'here') void watchReach(mine);
   } catch (e) {
     if (mine !== turn) return;
     stop();
     problem = e instanceof Error ? e.message : String(e);
   }
   tell();
+}
+
+const tunnelKey = () => [settings.reach, settings.address, secrets.tunnelToken].join(' ');
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Follows the first run, so that its steps are ticked off as they happen in Chrome. */
+async function watchSteps(mine: number) {
+  while (mine === turn && !settings.begun) {
+    const now = await progress();
+    if (now && (now.account !== steps.account || now.recorded !== steps.recorded)) {
+      steps = { account: now.account, recorded: now.recorded };
+      tell();
+    }
+    await pause(1500);
+  }
+}
+
+/** Tries the address from outside until it works. A new one takes a while, so the first failures are not worth showing. */
+async function watchReach(mine: number) {
+  const began = Date.now();
+  reach = 'checking';
+  tell();
+  while (mine === turn) {
+    const found = tunnel ? await reachable(address) : 'Cloudflare closed the connection to this Mac. Copy the command from your tunnel again, and paste it in step 2.';
+    if (mine !== turn) return;
+    const waited = Date.now() - began;
+    if (found === 'ok' || !tunnel || waited > 25_000) {
+      reach = found;
+      tell();
+    }
+    if (found === 'ok' || !tunnel) return;
+    await pause(waited > 120_000 ? 30_000 : 4000);
+  }
 }
 
 function startServer() {
@@ -144,39 +196,60 @@ function watchTunnel(child: ChildProcess) {
     if (tunnel !== child) return;
     tunnel = null;
     if (phase !== 'on') return;
-    problem = /token/i.test(last) ? 'Cloudflare did not accept the tunnel token. Check it, then start the studio again.'
+    reach = /token/i.test(last) ? 'Cloudflare did not accept the command you pasted. Copy it again from your tunnel, and paste it in step 2.'
       : 'The connection for guests has stopped. Recording carries on, but nobody new can join. Stop and start the studio to reconnect.';
     tell();
   });
 }
 
-function stop() {
+function stop({ keepTunnel = false } = {}) {
   turn++;
   const [s, t] = [server, tunnel];
   server = null;
-  tunnel = null;
   s?.kill();
-  t?.kill();
+  if (!keepTunnel) {
+    tunnel = null;
+    t?.kill();
+    address = '';
+  }
   if (awake !== null) powerSaveBlocker.stop(awake);
   awake = null;
   phase = 'off';
-  address = '';
+}
+
+interface Progress { busy: boolean; occupied: boolean; account: boolean; recorded: boolean }
+/** Asks the studio how things stand. Null when it is off or does not answer. */
+function progress(): Promise<Progress | null> {
+  const asked = server;
+  if (!asked) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    asked.once('message', resolve);
+    asked.postMessage('progress');
+    setTimeout(() => resolve(null), 1500);
+  });
 }
 
 /** Stopping is harmless to recordings, but people would lose the call. */
 async function mayStop(): Promise<boolean> {
-  if (!server) return true;
-  const busy = await new Promise<boolean>((resolve) => {
-    server!.once('message', (m: { busy: boolean }) => resolve(m.busy));
-    server!.postMessage('busy?');
-    setTimeout(() => resolve(false), 1500);
-  });
-  if (!busy) return true;
+  const now = await progress();
+  if (!now?.busy && !now?.occupied) return true;
   const { response } = await dialog.showMessageBox(win!, {
-    type: 'warning', message: 'People are still recording or uploading', buttons: ['Keep it running', 'Stop anyway'], defaultId: 0, cancelId: 0,
-    detail: 'If you stop now, they lose the call. Their recordings stay on their own computers and upload when the studio is running again.',
+    type: 'warning', message: now.busy ? 'People are still recording or uploading' : 'Somebody is in the studio', buttons: ['Keep it running', 'Stop anyway'], defaultId: 0, cancelId: 0,
+    detail: 'The studio has to stop for this. They would lose the call. Their recordings stay on their own computers and upload when the studio is running again.',
   });
   return response === 1;
+}
+
+/** Applies new settings. Guests keep their links unless the address itself has changed. */
+async function restart() {
+  const gone = new Promise((done) => (server ? server.once('exit', done) : done(null)));
+  stop({ keepTunnel: Boolean(tunnel) && tunnelFor === tunnelKey() });
+  const mine = turn;
+  phase = 'starting';
+  tell();
+  // The port is only free once the old one has finished closing.
+  await Promise.race([gone, pause(8000)]);
+  if (mine === turn) await start();
 }
 
 // ---- The speech model ----
@@ -187,6 +260,7 @@ async function fetchModel() {
   problem = '';
   tell();
   const part = `${modelFile()}.part`;
+  let ready = false;
   try {
     await mkdir(join(HOME, 'models'), { recursive: true });
     const res = await fetch(MODEL.url);
@@ -204,13 +278,20 @@ async function fetchModel() {
     await pipeline(createReadStream(part), hash);
     if (hash.digest('hex') !== MODEL.sha1) throw new Error('the file was damaged on the way');
     await rename(part, modelFile());
-    if (phase === 'on') problem = 'The speech model is ready. Stop and start the studio to use it.';
+    ready = true;
   } catch (e) {
     await rm(part, { force: true });
-    problem = `The speech model could not be downloaded: ${e instanceof Error ? e.message : String(e)}. Try again.`;
+    problem = `Transcripts could not be set up, because the download failed: ${e instanceof Error ? e.message : String(e)}. To try again, open Transcripts and select Save.`;
   }
   fetching = null;
   tell();
+  if (!ready || phase !== 'on' || settings.speech !== 'here') return;
+  const now = await progress();
+  if (now?.busy || now?.occupied) {
+    problem = 'Transcripts are ready to use. Stop and start the studio when everyone has left.';
+    return tell();
+  }
+  await restart();
 }
 
 // ---- The window ----
@@ -225,56 +306,100 @@ function openInChrome(url: string) {
   });
 }
 
+const openStudio = (page = `#setup=${secrets.setupCode}`) => openInChrome(`${LOCAL}/${page}`);
+
+/** Looks where Chrome usually is, then asks the Mac. */
+function findChrome() {
+  if (process.platform !== 'darwin') return;
+  const usual = ['/Applications', join(homedir(), 'Applications')].some((folder) => existsSync(join(folder, 'Google Chrome.app')));
+  if (usual) return void (chrome = true);
+  execFile('/usr/bin/mdfind', ["kMDItemCFBundleIdentifier == 'com.google.Chrome'"], (e, out) => {
+    chrome = Boolean(e) || out.trim() !== '';
+    tell();
+  });
+}
+
+const text = (v: unknown) => String(v ?? '').trim().slice(0, 4000);
+const oneOf = <T extends string>(v: unknown, from: readonly T[], otherwise: T) => (from.includes(v as T) ? v as T : otherwise);
+
 ipcMain.handle('state', () => state());
-ipcMain.handle('open', () => openInChrome(`${LOCAL}/#setup=${secrets.setupCode}`));
+ipcMain.handle('open', (_e, page: unknown) => openStudio(page === 'connect' ? 'connect' : undefined));
 ipcMain.handle('start', () => start());
+ipcMain.handle('begin', async () => {
+  if (phase === 'off') await start();
+  if (phase === 'on') await openStudio();
+});
+ipcMain.handle('begun', async () => {
+  settings.begun = true;
+  await save();
+  tell();
+});
 ipcMain.handle('stop', async () => {
   if (!(await mayStop())) return;
   stop();
   problem = '';
   tell();
 });
-ipcMain.handle('fetch-model', () => fetchModel());
+ipcMain.handle('check', () => (phase === 'on' && settings.reach !== 'here' ? void watchReach(turn) : undefined));
+ipcMain.handle('copy', () => clipboard.writeText(LOCAL));
 ipcMain.handle('choose-folder', async () => {
   const { filePaths: [folder] } = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], defaultPath: settings.recordings });
   return folder ?? null;
 });
 ipcMain.handle('guide', (_e, page: string) => {
+  const guides = 'https://github.com/MilUX-Ltd/recording-studio/blob/main/docs';
   const pages: Record<string, string> = {
-    tunnel: 'https://github.com/MilUX-Ltd/recording-studio/blob/main/docs/TUNNEL.md',
-    help: 'https://github.com/MilUX-Ltd/recording-studio/blob/main/docs/MAC-APP.md',
+    help: `${guides}/MAC-APP.md`, privacy: `${guides}/PRIVACY.md`, relay: `${guides}/TUNNEL.md#if-a-guest-cannot-see-or-hear-you`,
+    chrome: 'https://www.google.com/chrome/', cloudflare: 'https://dash.cloudflare.com/', tunnels: 'https://dash.cloudflare.com/?to=/:account/tunnels',
   };
-  if (pages[page]) return shell.openExternal(pages[page]);
+  if (Object.hasOwn(pages, page)) return shell.openExternal(pages[page]);
 });
-ipcMain.handle('save', async (_e, given: { settings: Settings; secrets: Partial<Secrets> }) => {
-  if (phase !== 'off') return;
-  const text = (v: unknown) => String(v ?? '').trim().slice(0, 4000);
-  const g = given.settings;
-  settings = {
-    reach: ['here', 'temporary', 'own'].includes(g.reach) ? g.reach : 'here',
-    speech: ['none', 'here', 'server'].includes(g.speech) ? g.speech : 'none',
+/** Kept as soon as it is pasted, because Cloudflare's next page covers it up. */
+ipcMain.handle('keep-token', async (_e, typed: unknown) => {
+  if (text(typed)) secrets.tunnelToken = tidyToken(text(typed));
+  await save();
+  tell();
+  return true;
+});
+/** Changes some settings, restarting the studio if it is on. False when something is wrong, or the person decided not to stop it. */
+ipcMain.handle('change', async (_e, given: { settings: Partial<Settings>; secrets: Partial<Secrets>; start: boolean }) => {
+  const g = { ...settings, ...given.settings };
+  const next: Settings = {
+    reach: oneOf(g.reach, ['here', 'temporary', 'own'], 'here'), speech: oneOf(g.speech, ['none', 'here', 'server'], 'none'),
     address: tidyAddress(text(g.address)).replace('https://', '') || text(g.address), recordings: text(g.recordings), relayKeyId: text(g.relayKeyId),
-    speechServer: text(g.speechServer), speechModel: text(g.speechModel), language: text(g.language) || 'en', aiTools: g.aiTools === true,
+    speechServer: text(g.speechServer), speechModel: text(g.speechModel), language: text(g.language) || 'en', aiTools: g.aiTools === true, begun: settings.begun,
   };
   // An empty box means "leave it as it was", because saved secrets are never shown again.
-  if (given.secrets.tunnelToken) secrets.tunnelToken = tidyToken(text(given.secrets.tunnelToken));
-  if (given.secrets.relayToken) secrets.relayToken = text(given.secrets.relayToken);
-  if (given.secrets.speechKey) secrets.speechKey = text(given.secrets.speechKey);
-  if (!settings.relayKeyId) secrets.relayToken = '';
+  const kept = { ...secrets };
+  if (given.secrets.relayToken) kept.relayToken = text(given.secrets.relayToken);
+  if (given.secrets.speechKey) kept.speechKey = text(given.secrets.speechKey);
+  if (!next.relayKeyId) kept.relayToken = '';
+  problem = problems(next, kept).join(' ');
+  if (problem) {
+    tell();
+    return false;
+  }
+  if (phase === 'on' && !(await mayStop())) return false;
+  [settings, secrets] = [next, kept];
   await save();
-  problem = '';
-  tell();
+  if (phase === 'on') void restart();
+  else if (given.start) void start();
+  else tell();
+  if (settings.speech === 'here') void fetchModel();
+  return true;
 });
 
 function show() {
   if (win) return win.show();
   win = new BrowserWindow({
-    width: 760, height: 820, minWidth: 560, minHeight: 480, title: 'Recording Studio', backgroundColor: '#ffffff',
+    width: 680, height: 800, minWidth: 560, minHeight: 480, title: 'Recording Studio', backgroundColor: '#ffffff',
     webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('closed', () => (win = null));
+  win.on('focus', findChrome);
+  findChrome();
   void win.loadFile(join(here, 'window/index.html'));
 }
 

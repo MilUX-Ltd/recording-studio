@@ -41,3 +41,7 @@ With the usual "perfect negotiation", both sides offered as soon as they met. Wh
 ## Controls that move get misclicked (0.1.0)
 
 Stopping a recording removed a form from the control bar, which slid Start under the pointer as someone went to press Leave, and began a new take. Start and Stop now stay in one place, nothing else moves, and Start ignores clicks for a moment after a stop.
+
+## Asking for a new web address too early hides it (0.1.0)
+
+A Mac that looks up a name before it exists is told "no such name", and can remember that for half an hour. The app's own check of a new tunnel address would have caused the fault it was looking for. `mac/reach.ts` asks 1.1.1.1 directly, and only uses the Mac's usual lookup once the name exists.

@@ -13,6 +13,8 @@ export interface Settings {
   language: string;
   /** Whether AI tools may connect, over MCP. */
   aiTools: boolean;
+  /** The first run is over: a test recording worked, or the person skipped it. */
+  begun: boolean;
 }
 /** Kept in the Mac's keychain, never in the settings file. */
 export interface Secrets { tunnelToken: string; relayToken: string; speechKey: string; setupCode: string }
@@ -26,7 +28,7 @@ export const MODEL = {
 
 export const defaults = (movies: string): Settings => ({
   reach: 'here', address: '', recordings: join(movies, 'Recording Studio'), relayKeyId: '',
-  speech: 'none', speechServer: '', speechModel: '', language: 'en', aiTools: false,
+  speech: 'none', speechServer: '', speechModel: '', language: 'en', aiTools: false, begun: false,
 });
 
 /** Tidies what was typed. "studio.example.com/" and "https://studio.example.com" mean the same thing. */
@@ -44,13 +46,23 @@ export function tidyAddress(typed: string): string {
 /** People often copy the whole command that Cloudflare shows. The token is the long part at the end. */
 export const tidyToken = (typed: string) => /(eyJ[\w+/=-]{40,})/.exec(typed)?.[1] ?? typed.trim();
 
+/** Turns off whatever is only half set up, so that it cannot stop the studio from starting. */
+export function heal(s: Settings, k: Secrets): Settings {
+  const out = { ...s };
+  if (out.reach === 'own' && (!tidyAddress(out.address) || !k.tunnelToken)) out.reach = 'here';
+  if (Boolean(out.relayKeyId) !== Boolean(k.relayToken)) out.relayKeyId = k.relayToken = '';
+  if (out.speech === 'server' && !isServer(out.speechServer)) out.speech = 'none';
+  return out;
+}
+const isServer = (typed: string) => /^https?:\/\/[^/]+/.test(typed);
+
 export function problems(s: Settings, k: Secrets): string[] {
   const out: string[] = [];
   if (!s.recordings) out.push('Choose a folder for your recordings.');
   if (s.reach === 'own' && !tidyAddress(s.address)) out.push('Enter your web address, such as studio.example.com.');
-  if (s.reach === 'own' && !k.tunnelToken) out.push('Paste your tunnel token from Cloudflare.');
+  if (s.reach === 'own' && !k.tunnelToken) out.push('Paste the command from Cloudflare.');
   if (Boolean(s.relayKeyId) !== Boolean(k.relayToken)) out.push('The call relay needs both its key ID and its token.');
-  if (s.speech === 'server' && !/^https?:\/\/[^/]+/.test(s.speechServer)) out.push('Enter the speech server’s address, starting with http:// or https://.');
+  if (s.speech === 'server' && !isServer(s.speechServer)) out.push('Enter the speech server’s address, starting with http:// or https://.');
   return out;
 }
 

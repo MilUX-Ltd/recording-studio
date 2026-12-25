@@ -80,7 +80,7 @@ test('the first person sets up the studio', async () => {
   await page.getByLabel('Email').fill('holly@example.com');
   await page.getByLabel('Password').fill('a long test password');
   await page.getByRole('button', { name: 'Create your account' }).click();
-  await expect(page.getByText('No sessions yet.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Make a test recording' })).toBeVisible();
   await shot(page, 'sessions-empty');
 });
 

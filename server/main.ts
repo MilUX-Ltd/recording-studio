@@ -2,7 +2,7 @@ import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
 
 const config = loadConfig();
-const { app, setupToken, isBusy } = await buildApp(config);
+const { app, setupToken, progress } = await buildApp(config);
 await app.listen({ port: config.port, host: config.host });
 console.log(`Recording Studio is running at ${config.publicUrl}`);
 if (setupToken) console.log(`First time here? Open ${config.publicUrl}/setup and enter this setup code: ${setupToken}`);
@@ -14,9 +14,9 @@ if (config.publicUrl.startsWith('https:')) {
       : 'Neither a relay nor STUN_URLS is set, so guests outside your network will not see or hear the call. See docs/HOSTING.md.');
   }
 }
-// When the Mac app runs this, it asks before it stops people mid-recording.
+// The Mac app asks this to guide a first run, and before it stops people mid-recording.
 const parent = (process as { parentPort?: { on(e: 'message', f: () => void): void; postMessage(m: unknown): void } }).parentPort;
-parent?.on('message', () => parent.postMessage({ busy: isBusy() }));
+parent?.on('message', () => parent.postMessage(progress()));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     // Whatever is unfinished, such as a long transcript, starts again next time.
