@@ -46,6 +46,11 @@
       <div><h1 id="status"></h1><p id="detail"></p></div>
       <button type="button" id="stop">Stop</button>
     </div>
+    <div id="update" class="note" hidden>
+      <p id="update-text" role="status"></p>
+      <button type="button" id="update-now">Restart to update</button>
+      <button type="button" id="update-get" data-guide="download">Get the new version</button>
+    </div>
     <button type="button" id="start" class="primary big">Start the studio</button>
     <button type="button" id="open" class="primary big" data-open>Open the studio in Chrome</button>
     <h2>Add what you need</h2>
@@ -56,6 +61,7 @@
       <li><div><b>Recordings</b><p data-show="folder"></p></div><button type="button" data-go="folder" aria-label="Recordings: change">Change</button></li>
     </ul>
     <p class="hint"><button type="button" class="link" data-guide="help">Help with the app</button></p>
+    <p class="hint"><span id="version" role="status"></span> <button type="button" class="link" id="find-update">Check for updates</button></p>
   </section>
 
   <section data-screen="guests">

@@ -2,6 +2,8 @@
 
 The studio sends nothing to its authors. There are no analytics, no adverts and no outside fonts or scripts. Everything below is between you, your guests and whoever you choose.
 
+The Mac app asks GitHub whether there is a new version, and downloads it from there. GitHub sees your internet address when it does, as with any website. It is told nothing about you or your recordings.
+
 ## In every set-up
 
 | What | Where it is |
