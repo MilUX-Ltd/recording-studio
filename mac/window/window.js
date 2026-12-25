@@ -67,7 +67,7 @@ function draw() {
   const { stage, version } = state.update;
   $('update').hidden = !['ready', 'by-hand'].includes(stage);
   $('update-text').textContent = stage === 'by-hand' ? `Version ${version} is out. This copy could not update itself, so download it and replace this one.`
-    : phase === 'off' ? `Version ${version} is ready. It goes in when you quit, or you can restart now.` : `Version ${version} is ready. It goes in the next time you quit.`;
+    : phase === 'off' ? `Version ${version} is ready. It will be installed when you quit, or you can restart now.` : `Version ${version} is ready. It will be installed the next time you quit.`;
   $('update-now').hidden = stage !== 'ready' || phase !== 'off';
   $('update-get').hidden = stage !== 'by-hand';
   $('version').textContent = `Version ${state.version}. ${{ looking: 'Checking for a new one.', latest: 'You have the latest.', getting: `Downloading ${version}.`, failed: 'Could not check for a new one.' }[stage] ?? ''}`.trim();
