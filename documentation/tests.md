@@ -1,0 +1,42 @@
+# Tests
+
+`npm test` and `npm run check` run in CI on every push, and so does `npm run e2e`.
+
+## What is checked
+
+| Rule | Where |
+|---|---|
+| Setup needs the code and works once; only the right password signs in | `test/access.test.ts` |
+| Hosts cannot see each other's sessions; other sites cannot act for a host | `test/access.test.ts` |
+| Consent is required and its time is stored; replaced links stop working | `test/access.test.ts` |
+| Guests cannot touch each other's tracks; damaged chunks are refused | `test/access.test.ts` |
+| People who start at different times line up within 2 ms, and video within 10 ms | `test/pack.test.ts` |
+| A slow sound card is corrected to within 3 ms after three minutes | `test/pack.test.ts` |
+| Sound that a busy computer dropped leaves a gap of the right length | `test/pack.test.ts`, `test/sync.test.ts` |
+| A guest whose storage is full loses no sound, and is never told it uploaded when it did not | `e2e/studio.e2e.ts` |
+| Missing chunks are reported, and the host can finish without them | `test/pack.test.ts` |
+| A damaged track does not cost the others, and its data is kept | `test/pack.test.ts` |
+| Pack links expire, cannot be altered and open only their own files | `test/access.test.ts`, `test/pack.test.ts` |
+| Rendered cuts keep sound and picture together | `test/tools.test.ts` |
+| Nothing is offered to AI tools unless turned on; approval, keys and disconnecting; one host's tool cannot reach another's | `test/ai-tools.test.ts` |
+| An AI tool can go from nothing to a finished episode, and has no way to delete | `test/ai-tools.test.ts` |
+| What counts as a risk, and when it is raised and cleared | `test/risks.test.ts`, `e2e/studio.e2e.ts` |
+| Storage, relay and speech choices | `test/choices.test.ts` |
+| The server stops and returns during a recording | `e2e/restart.e2e.ts` |
+| The Mac app starts a working studio with only what is inside it, keeps settings and hides secrets | `mac/test/app.e2e.ts`, by hand, on Linux so far |
+| Three people record together and the result renders | `e2e/studio.e2e.ts` |
+| A guest who goes offline and then crashes loses no more than the last few seconds | `e2e/studio.e2e.ts` |
+| Screens are separate tracks; muted means silent | `e2e/studio.e2e.ts` |
+| A 4K camera produces a 4K file | `e2e/studio.e2e.ts` |
+| No page has a fault that an automated accessibility checker can find | `e2e/studio.e2e.ts` |
+
+## Not checked by any test
+
+Most serious first.
+
+1. Real cameras, microphones and computers. The tests use Chromium's simulated devices and software encoding. Do a real rehearsal, above all in 4K.
+2. Calls between different networks. The relay settings were tried by hand over UDP on one machine; TCP was not confirmed. Test both after installing.
+3. Recordings of an hour or more.
+4. Transcripts of ordinary, untidy speech. A real model was tried by hand on a clear recording. The tests use made-up words.
+5. Browsers other than Chrome, and Chrome on Windows.
+6. Screen readers and keyboard-only use. An automated checker (axe, WCAG 2.2 AA) finds no faults, but it catches only some kinds.

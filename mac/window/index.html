@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>Recording Studio</title>
+<link rel="stylesheet" href="window.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="status">Checking</h1>
+    <p id="detail"></p>
+  </div>
+  <div class="actions">
+    <button id="open" class="primary" hidden>Open the studio in Chrome</button>
+    <button id="start" class="primary" hidden>Start the studio</button>
+    <button id="stop" hidden>Stop</button>
+  </div>
+</header>
+<p id="problem" role="alert" hidden></p>
+<form id="form">
+  <p id="locked" class="hint" hidden>Stop the studio to change these settings.</p>
+  <fieldset>
+    <legend>Where should recordings be kept?</legend>
+    <p class="hint">Any folder on this Mac, an external disk or a network drive. Allow about 13 GB an hour for each person in 4K, or 6 GB in 1080p.</p>
+    <div class="row"><output id="recordings"></output><button type="button" id="choose">Choose a folder</button></div>
+  </fieldset>
+  <fieldset>
+    <legend>Who will you record with?</legend>
+    <label class="choice"><input type="radio" name="reach" value="here"> <span><b>Just me, on this Mac</b><small>A good way to look around first.</small></span></label>
+    <label class="choice"><input type="radio" name="reach" value="temporary"> <span><b>Guests, using a temporary address</b><small>Free, with no account. The address changes each time you start the studio, so send invitations on the day and keep the studio running until every upload has finished. Good for a trial.</small></span></label>
+    <label class="choice"><input type="radio" name="reach" value="own"> <span><b>Guests, using my own web address</b><small>Best for regular use. Needs a domain name and a free Cloudflare account.</small></span></label>
+    <div class="more" data-for="reach=own">
+      <p><button type="button" class="link" id="tunnel-guide">Follow the step-by-step guide</button>, then fill these in.</p>
+      <label>Web address<input name="address" placeholder="studio.example.com" autocomplete="off" spellcheck="false"></label>
+      <label>Tunnel token<input name="tunnelToken" type="password" autocomplete="off"></label>
+    </div>
+    <details class="more" data-for="reach=temporary,own">
+      <summary>If a guest cannot see or hear you</summary>
+      <p class="hint">Some office networks block direct calls. Cloudflare can pass the call on instead, still encrypted. The guide explains how to get these.</p>
+      <label>Relay key ID<input name="relayKeyId" autocomplete="off" spellcheck="false"></label>
+      <label>Relay token<input name="relayToken" type="password" autocomplete="off"></label>
+    </details>
+  </fieldset>
+  <fieldset>
+    <legend>Do you want a transcript of each recording?</legend>
+    <p class="hint">You need one to edit with an AI assistant.</p>
+    <label class="choice"><input type="radio" name="speech" value="none"> <span><b>No</b></span></label>
+    <label class="choice"><input type="radio" name="speech" value="here"> <span><b>Yes, made on this Mac</b><small>Private and free. Needs a download of about 570 MB, once.</small></span></label>
+    <div class="more" data-for="speech=here">
+      <p id="model"></p><button type="button" id="fetch">Download the speech model</button>
+    </div>
+    <label class="choice"><input type="radio" name="speech" value="server"> <span><b>Yes, made by another computer</b><small>For a faster machine or a service that accepts OpenAI’s transcription format. Your voices are sent to it.</small></span></label>
+    <div class="more" data-for="speech=server">
+      <label>Address<input name="speechServer" placeholder="http://192.0.2.10:8080" autocomplete="off" spellcheck="false"></label>
+      <label>Model name <small>Leave empty if the server has only one.</small><input name="speechModel" autocomplete="off" spellcheck="false"></label>
+      <label>Key <small>If it needs one.</small><input name="speechKey" type="password" autocomplete="off"></label>
+    </div>
+    <label class="more" data-for="speech=here,server">Language spoken<select name="language">
+      <option value="en">English</option><option value="cy">Welsh</option><option value="fr">French</option><option value="de">German</option><option value="es">Spanish</option><option value="it">Italian</option><option value="nl">Dutch</option><option value="pl">Polish</option><option value="pt">Portuguese</option><option value="auto">Detect it</option>
+    </select></label>
+  </fieldset>
+  <fieldset>
+    <legend>Do you want to use the studio from an AI assistant?</legend>
+    <label class="choice"><input type="checkbox" name="aiTools"> <span><b>Let AI tools connect</b><small>Set up sessions, record and edit by chatting with Claude, ChatGPT or another assistant. You approve each one in the studio. Without this, the studio works fully on its own.</small></span></label>
+  </fieldset>
+</form>
+<script type="module" src="window.js"></script>
+</body>
+</html>

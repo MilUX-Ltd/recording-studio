@@ -1,0 +1,101 @@
+# The Mac app
+
+The whole studio in one app: nothing else to install, and no Terminal. Your recordings stay on your Mac, or on any disk or network drive you choose.
+
+You need a Mac with Apple silicon (M1 or later), macOS 13 or later, and Google Chrome.
+
+## Install
+
+1. Download the latest `.dmg` from the [releases page](https://github.com/MilUX-Ltd/recording-studio/releases).
+2. Open it and drag Recording Studio to Applications.
+3. Open Recording Studio. If macOS says it cannot check the app, that copy was not signed. Only carry on if you trust where it came from: open **System Settings**, then **Privacy & Security**, and select **Open Anyway**.
+
+If there is no release yet, [build it yourself](#build-it-yourself).
+
+## Your first recording
+
+![The app with the studio on](images/mac-app.png)
+
+1. Choose where to keep recordings. Allow about 13 GB an hour for each person in 4K, or 6 GB in 1080p.
+2. Leave **Just me, on this Mac** chosen for now.
+3. Select **Start the studio**, then **Open the studio in Chrome**.
+4. Create your account. This is a name and password on your own Mac, not with us.
+5. Create a session, go to the studio and record yourself for a minute. The files appear on the session page.
+
+The [host guide](HOST-GUIDE.md) covers the rest.
+
+## Record with other people
+
+Stop the studio to change its settings.
+
+| Choice | What happens |
+|---|---|
+| **A temporary address** | Free, with no account. The address changes each time you start the studio, so send invitations on the day. If you stop before every upload has finished, your guest's link no longer works. Good for a trial |
+| **My own web address** | The same address every time, so you can invite people ahead and a guest can come back later to finish an upload. Best for real recordings. [Set it up once](TUNNEL.md), in about 15 minutes |
+
+Both use a secure tunnel, so you open nothing on your router. [Privacy](PRIVACY.md) explains what the tunnel's provider can see.
+
+Your Mac needs to stay awake and online while you record and until every upload has finished. The app keeps it awake while the studio is on, but closing the lid still puts a laptop to sleep.
+
+Before you quit, check the session page. Quitting stops the studio for everyone.
+
+## Transcripts
+
+**Made on this Mac** downloads a speech model once, about 570 MB, and nothing leaves your computer. **Made by another computer** sends each voice to a machine or service you name. [Transcripts](TRANSCRIPTS.md) compares them.
+
+## AI tools
+
+Turn on **Let AI tools connect** to run the studio by chatting. [AI tools](AI-TOOLS.md) has the steps.
+
+## When something is wrong
+
+| Problem | Try |
+|---|---|
+| "The folder for your recordings is not there" | Connect the disk or network drive, then start again |
+| Guests see an error page | Check that the app says the studio is on, and that they have today's address |
+| You and a guest cannot see each other | See [If a guest cannot see or hear you](TUNNEL.md#if-a-guest-cannot-see-or-hear-you) |
+| You forgot your password | There is no reset in the app yet. See below |
+
+To reset a password, start from the code as in the [README](../README.md) with `DATA_DIR` set to the app's `data` folder, in `~/Library/Application Support/Recording Studio`, and run `npm run host -- set "Your name" you@example.com`. Stop the studio first.
+
+**Back up** your recordings folder and `~/Library/Application Support/Recording Studio`. **To remove everything**, delete the app and both folders.
+
+## Build it yourself
+
+You need a Mac with Apple silicon, the Xcode command line tools (`xcode-select --install`), CMake (`brew install cmake`) and Node 22.18 or later.
+
+```sh
+npm ci
+cd mac
+npm ci
+npm run app
+```
+
+The app appears in `mac/dist`. The first build compiles ffmpeg and whisper.cpp from source, so it takes a while. `npm start` in `mac` runs the app without packaging it, once `npm run programs` has been run.
+
+### Sign it
+
+Signing lets other people open the app without a warning. It needs an [Apple Developer](https://developer.apple.com) account. Keep every one of these out of the repository.
+
+1. Create a **Developer ID Application** certificate and add it to your keychain.
+2. In App Store Connect, create an API key for notarising, and download its `.p8` file.
+3. Set these, then run `npm run app`:
+
+   ```sh
+   export APPLE_API_KEY=/path/to/AuthKey.p8
+   export APPLE_API_KEY_ID=...
+   export APPLE_API_ISSUER=...
+   ```
+
+To use a different app identity, change `appId` in `mac/electron-builder.yml`. Changing it later makes macOS treat it as a new app.
+
+### Build it on GitHub
+
+The **Mac app** workflow builds on GitHub's own Macs. Run it from the Actions tab, or push a tag such as `v0.1.0` to make a draft release. Without secrets it makes an unsigned app. To sign, add these under Settings, Secrets and variables, Actions:
+
+| Secret | Holds |
+|---|---|
+| `MAC_CERTIFICATE` | The certificate exported as a `.p12` file, then `base64 -i certificate.p12` |
+| `MAC_CERTIFICATE_PASSWORD` | The password you gave the `.p12` |
+| `APPLE_API_KEY` | The contents of the `.p8` file |
+| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | From the same page in App Store Connect |

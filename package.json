@@ -1,0 +1,40 @@
+{
+  "name": "recording-studio",
+  "version": "0.1.0",
+  "description": "Self-hosted remote recording studio for podcasts and interviews. Every participant is recorded locally at full quality.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch server/main.ts",
+    "build": "vite build web",
+    "start": "node --env-file-if-exists=.env server/main.ts",
+    "host": "node --env-file-if-exists=.env server/cli.ts",
+    "check": "tsc -p tsconfig.json && tsc -p web/tsconfig.json",
+    "test": "node --test --test-timeout=60000 \"test/*.test.ts\"",
+    "e2e": "vite build web && playwright test"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/static": "^11.0.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "fastify": "^5.12.10",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource/geist": "^5.3.1",
+    "@fontsource/geist-mono": "^5.3.1",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
+    "axe-core": "^4.14.1",
+    "preact": "^11.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

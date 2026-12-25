@@ -1,0 +1,22 @@
+{
+  "name": "recording-studio-mac",
+  "productName": "Recording Studio",
+  "version": "0.1.0",
+  "description": "Recording Studio as a Mac app.",
+  "author": "Recording Studio contributors",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "main.ts",
+  "scripts": {
+    "programs": "sh scripts/programs.sh",
+    "stage": "sh scripts/stage.sh",
+    "start": "npm run stage && electron .",
+    "test": "playwright test --config playwright.config.ts --trace off",
+    "app": "npm run programs && npm run stage && electron-builder --mac --arm64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

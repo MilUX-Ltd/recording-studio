@@ -1,0 +1,69 @@
+# Everything on one server:        docker compose up -d
+# Other ways to run it:           docs/HOSTING.md
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://${DOMAIN:?Set DOMAIN in .env}
+      TRUST_PROXY: "true"
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_URLS: ${TURN_URLS-turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp}
+      STUN_URLS: ${STUN_URLS-stun:${DOMAIN}:3478}
+      CLOUDFLARE_TURN_KEY_ID: ${CLOUDFLARE_TURN_KEY_ID:-}
+      CLOUDFLARE_TURN_TOKEN: ${CLOUDFLARE_TURN_TOKEN:-}
+      RECORDINGS_DIR: /recordings
+      SPEECH_SERVER: ${SPEECH_SERVER:-}
+      SPEECH_KEY: ${SPEECH_KEY:-}
+      SPEECH_LANGUAGE: ${SPEECH_LANGUAGE:-en}
+      # A model file only makes sense outside Docker, so without a server the choice is left to whoever edits.
+      SPEECH_MODEL: ${SPEECH_SERVER:+${SPEECH_MODEL:-}}
+      AI_TOOLS: ${AI_TOOLS:-false}
+      MAX_PARTICIPANTS: ${MAX_PARTICIPANTS:-6}
+      MIN_FREE_GB: ${MIN_FREE_GB:-5}
+    volumes:
+      # The database stays on this machine's own disk. Recordings can go anywhere.
+      - data:/data
+      - ${RECORDINGS:-recordings}:/recordings
+    ports:
+      - ${APP_BIND:-127.0.0.1}:3000:3000
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # Gets and renews the HTTPS certificate by itself.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      APP_UPSTREAM: ${APP_UPSTREAM:-app:3000}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    ports: ["80:80", "443:443", "443:443/udp"]
+
+  # Relays the call for guests whose network blocks direct connections. It cannot see or hear anything: calls are encrypted end to end.
+  turn:
+    image: coturn/coturn:4.7
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ["/bin/sh", "/turn.sh"]
+    environment:
+      DOMAIN: ${DOMAIN}
+      TURN_SECRET: ${TURN_SECRET}
+    volumes:
+      - ./deploy/turn.sh:/turn.sh:ro
+
+  # Instead of caddy and turn, on a machine with no public address. See "At home, without a cloud server" in docs/HOSTING.md.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+
+volumes:
+  data:
+  recordings:
+  caddy:

@@ -1,0 +1,13 @@
+node_modules/
+web/dist/
+data/
+.env
+*.log
+.DS_Store
+test-results/
+playwright-report/
+packs/
+mac/bin/
+mac/stage/
+mac/dist/
+mac/.build/

@@ -1,0 +1,39 @@
+# Lessons
+
+Faults that surprised us, newest first. Read the ones that touch what you are changing.
+
+## One refused write ended a recording (0.1.0)
+
+Pieces are saved in a chain of promises. When one save failed, every later link was skipped, so the rest of that voice was never kept, and the guest was still told that it had uploaded. A private window refuses to store more than about 1 GB while reporting that it has ten, so this came after an hour. Now a refused piece is tried again after dropping copies the server has, then held in memory. Nothing in that chain may throw. Worse, a browser that is full can report that it saved a piece and keep something it cannot read, so each piece is now read back before it counts. Only an hour-long recording found it.
+
+## Computers under strain drop sound, and the clock does not stop for it (0.1.0)
+
+In the same hour the microphone lost about a second in several small pieces. We had fitted one steady rate to the whole recording, which put the voice up to half a second out in the middle. `findGaps` now finds each loss and puts silence there. The host is warned while it happens.
+
+## Silence cannot be judged from a glance at the level (0.1.0)
+
+A warning for silent microphones read the level meter once a second. People pause, so it raised false alarms. A warning to stop talking has to be right, so the recorder now notes when any recorded sample was last above the noise. Found by a test with a voice that comes and goes.
+
+## Electron waits for its own first script (0.1.0)
+
+The Mac app hung at launch with nothing in the log. `await app.whenReady()` at the top of a module waits for an event that Electron sends only once that module has finished loading. Use `app.whenReady().then(...)`.
+
+## electron-builder leaves out folders called node_modules (0.1.0)
+
+The packaged app had no packages, and only the packaged app, because every test ran from the source folder. `mac/electron-builder.yml` names that folder on its own. Check a packaged app, not only a running one.
+
+## The image builds a page that uses a server file (0.1.0)
+
+The Docker image failed to build after the page and the server began to share `server/risks.ts`, because only `web/` was copied for that step. When a file is shared across folders, look at the Dockerfile and `mac/scripts/stage.sh`.
+
+## Chrome holds MP4 recordings back (0.1.0)
+
+`MediaRecorder` with `video/mp4` releases data only at key frames, by default up to five seconds late, so a crashed tab lost most of a short recording. Matroska with H.264 arrives every two seconds. It is now the first choice, and the server repackages it as MP4 without compressing it again. Found by the test that kills a tab while offline.
+
+## Two WebRTC offers at once can leave a call dead (0.1.0)
+
+With the usual "perfect negotiation", both sides offered as soon as they met. When the offers crossed, Chrome rolled one back and then sometimes never gathered network candidates. About one join in five hung with no error. Now only one side opens. `mendLinks` restarts any link that is still not connected after eight seconds, as a safety net.
+
+## Controls that move get misclicked (0.1.0)
+
+Stopping a recording removed a form from the control bar, which slid Start under the pointer as someone went to press Leave, and began a new take. Start and Stop now stay in one place, nothing else moves, and Start ignores clicks for a moment after a stop.
