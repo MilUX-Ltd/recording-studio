@@ -1,5 +1,6 @@
 # Builds the Mac app. Run it by hand, or push a tag such as v0.1.0 to make a draft release.
-# It signs and notarises only when the secrets in docs/MAC-APP.md are set. Forks can build it unsigned.
+# It signs and notarises when the secrets in docs/MAC-APP.md are set, and stops if only some are, or Apple refuses them.
+# With none set, as in a fork, it builds an app that does not name who made it.
 name: Mac app
 on:
   workflow_dispatch:
@@ -15,36 +16,32 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npm ci
-        working-directory: mac
-      - name: Build
-        working-directory: mac
+      - name: Check the signing secrets
         env:
-          CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-          API_KEY: ${{ secrets.APPLE_API_KEY }}
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: |
-          if [ -z "$CSC_LINK" ]; then
-            unset CSC_LINK CSC_KEY_PASSWORD
-            export CSC_IDENTITY_AUTO_DISCOVERY=false
-          fi
-          if [ -n "$API_KEY" ]; then
-            export APPLE_API_KEY="$RUNNER_TEMP/key.p8"
-            printf '%s' "$API_KEY" > "$APPLE_API_KEY"
-          fi
-          npm run app -- --publish never
-          rm -f "$RUNNER_TEMP/key.p8"
+        run: sh mac/scripts/check-signing.sh
+      - run: npm ci
+      - run: npm ci
+        working-directory: mac
+      # Away from the secrets, because this step compiles code from elsewhere.
+      - name: Build what goes inside
+        working-directory: mac
+        run: npm run programs && npm run stage
+      - name: Package and sign
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: sh mac/scripts/package.sh
       - name: Check that a Mac will open it
-        run: |
-          APP="mac/dist/mac-arm64/Recording Studio.app"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          for program in "$APP"/Contents/Resources/bin/*; do
-            file -b "$program" | grep -q Mach-O || continue
-            if otool -L "$program" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib|/System)/'; then echo "$program needs something that is not on every Mac."; exit 1; fi
-          done
+        env: { SIGNED: "${{ secrets.MAC_CERTIFICATE != '' && 'signed' || '' }}" }
+        run: sh mac/scripts/check-app.sh $SIGNED
       - run: npx playwright install chromium
       - name: Record something with it
         working-directory: mac

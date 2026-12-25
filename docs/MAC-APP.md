@@ -91,7 +91,7 @@ To use a different app identity, change `appId` in `mac/electron-builder.yml`. C
 
 ### Build it on GitHub
 
-The **Mac app** workflow builds on GitHub's own Macs. Run it from the Actions tab, or push a tag such as `v0.1.0` to make a draft release. Without secrets it makes an unsigned app. To sign, add these under Settings, Secrets and variables, Actions:
+The **Mac app** workflow builds on GitHub's own Macs. Run it from the Actions tab, or push a tag such as `v0.1.0` to make a draft release. Without secrets it makes an app that does not name who made it. To sign, add all five of these under Settings, Secrets and variables, Actions:
 
 | Secret | Holds |
 |---|---|
@@ -99,3 +99,5 @@ The **Mac app** workflow builds on GitHub's own Macs. Run it from the Actions ta
 | `MAC_CERTIFICATE_PASSWORD` | The password you gave the `.p12` |
 | `APPLE_API_KEY` | The contents of the `.p8` file |
 | `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | From the same page in App Store Connect |
+
+The workflow checks the five before it builds, and stops with the reason if one is missing, wrong or out of date. It then checks that the finished app is signed and that Apple has approved it.
