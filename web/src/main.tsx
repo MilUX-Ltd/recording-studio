@@ -25,6 +25,8 @@ function useLoad<T>(path: string) {
 }
 
 function Setup({ onDone }: { onDone: () => void }) {
+  // The Mac app hands the code over after the #, which never leaves the browser.
+  const [code] = useState(() => /^#setup=([\w-]+)$/.exec(location.hash)?.[1] ?? '');
   const { busy, error, run } = useAction();
   return (
     <main class="narrow">
@@ -38,7 +40,8 @@ function Setup({ onDone }: { onDone: () => void }) {
           onDone();
         });
       }}>
-        <label>Setup code<input name="token" required autocomplete="off" /><span class="hint">Printed in the server log when the studio starts.</span></label>
+        {code ? <input name="token" type="hidden" value={code} />
+          : <label>Setup code<input name="token" required autocomplete="off" /><span class="hint">Printed in the server log when the studio starts.</span></label>}
         <label>Your name<input name="name" required maxLength={80} autocomplete="name" /><span class="hint">Guests see this.</span></label>
         <label>Email<input name="email" type="email" required autocomplete="username" /></label>
         <label>Password<input name="password" type="password" required minLength={12} autocomplete="new-password" /><span class="hint">At least 12 characters.</span></label>

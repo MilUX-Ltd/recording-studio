@@ -7,3 +7,7 @@ data/
 test-results/
 playwright-report/
 packs/
+mac/bin/
+mac/stage/
+mac/dist/
+mac/.build/

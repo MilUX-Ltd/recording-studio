@@ -460,5 +460,6 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     returned.unref();
     app.addHook('onClose', async () => clearInterval(returned));
   }
-  return { app, db, packs, setupToken: needsSetup() ? setupToken : null };
+  const isBusy = () => studio.isBusy() || Boolean(db.get("SELECT 1 FROM takes WHERE pack_status = 'building'"));
+  return { app, db, packs, isBusy, setupToken: needsSetup() ? setupToken : null };
 }

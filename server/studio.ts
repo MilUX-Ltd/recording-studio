@@ -46,6 +46,11 @@ export class Studio {
     return this.db.get<TakeRow>('SELECT * FROM takes WHERE session_id = ? AND stopped_at IS NULL ORDER BY number DESC LIMIT 1', sessionId);
   }
 
+  /** Someone would notice if the studio stopped now. */
+  isBusy() {
+    return [...this.rooms].some(([id, room]) => this.currentTake(id) || [...room.values()].some((c) => c.status.pendingBytes > 0));
+  }
+
   close() {
     clearInterval(this.timer);
     for (const ws of this.wss.clients) ws.terminate();
