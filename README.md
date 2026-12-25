@@ -31,6 +31,12 @@ You choose where recordings are kept and how they are transcribed in all three. 
 
 **There is no finished version to download yet.** Until the first one appears on the [releases page](https://github.com/MilUX-Ltd/recording-studio/releases), Mac users can [build the app](documentation/building-the-mac-app.md). The two servers work from this repository today.
 
+**Want some help?** Ask an AI assistant that can read web pages, such as Claude or ChatGPT:
+
+> Read https://raw.githubusercontent.com/MilUX-Ltd/recording-studio/main/skills/set-up-studio/SKILL.md and help me set up a recording studio.
+
+It helps you choose, then takes you through it a step at a time. Never paste a password or token into the chat. [More about skills](docs/AI-TOOLS.md#skills).
+
 At home, guests reach the studio through a [secure tunnel](docs/TUNNEL.md), so you open nothing on your router.
 
 ## Guides

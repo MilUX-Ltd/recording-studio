@@ -1,6 +1,9 @@
 ---
 name: edit-recording
 description: Edit a podcast or interview recorded with Recording Studio. Use when someone asks to cut, tidy, shorten or make an episode from a recording, or gives an editing link or an edit pack folder.
+metadata:
+  version: "0.1.0"
+  version_date: "2026-12-25"
 ---
 
 # Edit a recording
