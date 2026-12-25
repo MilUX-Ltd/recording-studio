@@ -10,7 +10,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { BrowserWindow, type UtilityProcess, app, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, shell, utilityProcess } from 'electron';
 import { reachable } from './reach.ts';
-import { MODEL, PORT, type Secrets, type Settings, defaults, environment, heal, problems, tidyAddress, tidyToken } from './settings.ts';
+import { MODEL, PORT, type Secrets, type Settings, defaults, environment, hasToken, heal, lineSays, problems, tidyAddress, tidyToken } from './settings.ts';
 
 const here = import.meta.dirname;
 const resources = app.isPackaged ? process.resourcesPath : here;
@@ -27,6 +27,11 @@ let server: UtilityProcess | null = null;
 let tunnel: ChildProcess | null = null;
 /** What the tunnel was opened with. While that stays the same, the studio can restart behind it and guests keep their links. */
 let tunnelFor = '';
+/**
+ * The connection for a person's own address. It opens as soon as they paste Cloudflare's command, before the studio needs it,
+ * because Cloudflare's page will not let them go on until it does.
+ */
+let line: { child: ChildProcess; token: string; says: 'connecting' | 'slow' | 'ok' | 'refused' | 'stopped' } | null = null;
 let awake: number | null = null;
 let phase: 'off' | 'starting' | 'on' = 'off';
 let address = '';
@@ -72,7 +77,7 @@ function folderName() {
   return inside.startsWith('..') ? settings.recordings : inside;
 }
 const state = () => ({
-  settings, phase, address, problem, reach, steps, chrome, fetching, folderName: folderName(), modelReady: existsSync(modelFile()),
+  settings, phase, address, problem, reach, line: line?.says ?? '', steps, chrome, fetching, folderName: folderName(), modelReady: existsSync(modelFile()),
   has: { tunnelToken: Boolean(secrets.tunnelToken), relayToken: Boolean(secrets.relayToken), speechKey: Boolean(secrets.speechKey) },
 });
 const tell = () => win?.webContents.send('state', state());
@@ -100,11 +105,9 @@ async function start() {
       address = LOCAL;
       tunnelFor = tunnelKey();
       if (settings.reach === 'temporary') address = await temporaryTunnel();
-      if (settings.reach === 'own') {
-        address = tidyAddress(settings.address);
-        watchTunnel(spawn(join(BIN, 'cloudflared'), ['tunnel', '--no-autoupdate', 'run'], { env: { ...process.env, TUNNEL_TOKEN: secrets.tunnelToken }, stdio: ['ignore', 'ignore', 'pipe'] }));
-      }
+      if (settings.reach === 'own') watchTunnel(openLine(secrets.tunnelToken));
     }
+    if (settings.reach === 'own') address = tidyAddress(settings.address);
     if (mine !== turn) return;
     await startServer();
     if (mine !== turn) return;
@@ -120,7 +123,7 @@ async function start() {
   tell();
 }
 
-const tunnelKey = () => [settings.reach, settings.address, secrets.tunnelToken].join(' ');
+const tunnelKey = () => (settings.reach === 'own' ? `own ${secrets.tunnelToken}` : settings.reach);
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Follows the first run, so that its steps are ticked off as they happen in Chrome. */
@@ -187,6 +190,31 @@ function temporaryTunnel() {
     setTimeout(() => reject(new Error('Cloudflare took too long to give a temporary address. Try again in a minute.')), 30_000).unref();
   });
 }
+function openLine(token: string): ChildProcess {
+  if (line && line.token === token && line.says !== 'refused' && line.says !== 'stopped') return line.child;
+  closeLine();
+  const child = spawn(join(BIN, 'cloudflared'), ['tunnel', '--no-autoupdate', 'run'], { env: { ...process.env, TUNNEL_TOKEN: token }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const mine: NonNullable<typeof line> = { child, token, says: 'connecting' };
+  line = mine;
+  const say = (says: typeof mine.says) => {
+    if (mine.says === says) return;
+    mine.says = says;
+    if (line === mine) tell();
+  };
+  child.stderr!.on('data', (d: Buffer) => {
+    const says = lineSays(d.toString());
+    if (says) say(says);
+  });
+  child.on('error', () => say('stopped'));
+  child.on('exit', () => mine.says !== 'refused' && say('stopped'));
+  setTimeout(() => mine.says === 'connecting' && say('slow'), 20_000).unref();
+  return child;
+}
+/** Closes a connection that was opened for setting up. One that guests are using stays. */
+function closeLine() {
+  if (line && line.child !== tunnel) line.child.kill();
+  line = null;
+}
 function watchTunnel(child: ChildProcess) {
   tunnel = child;
   let last = '';
@@ -196,7 +224,7 @@ function watchTunnel(child: ChildProcess) {
     if (tunnel !== child) return;
     tunnel = null;
     if (phase !== 'on') return;
-    reach = /token/i.test(last) ? 'Cloudflare did not accept the command you pasted. Copy it again from your tunnel, and paste it in step 2.'
+    reach = lineSays(last) === 'refused' ? 'Cloudflare did not accept the command you pasted. Copy it again from your tunnel, and paste it in step 2.'
       : 'The connection for guests has stopped. Recording carries on, but nobody new can join. Stop and start the studio to reconnect.';
     tell();
   });
@@ -210,6 +238,7 @@ function stop({ keepTunnel = false } = {}) {
   if (!keepTunnel) {
     tunnel = null;
     t?.kill();
+    if (line?.child === t) line = null;
     address = '';
   }
   if (awake !== null) powerSaveBlocker.stop(awake);
@@ -354,12 +383,19 @@ ipcMain.handle('guide', (_e, page: string) => {
   };
   if (Object.hasOwn(pages, page)) return shell.openExternal(pages[page]);
 });
-/** Kept as soon as it is pasted, because Cloudflare's next page covers it up. */
+/** Kept and connected as soon as it is pasted, because Cloudflare's page waits for the connection. */
 ipcMain.handle('keep-token', async (_e, typed: unknown) => {
-  if (text(typed)) secrets.tunnelToken = tidyToken(text(typed));
-  await save();
+  if (hasToken(text(typed))) {
+    secrets.tunnelToken = tidyToken(text(typed));
+    await save();
+  }
+  if (secrets.tunnelToken) openLine(secrets.tunnelToken);
   tell();
-  return true;
+});
+/** They left without finishing. Nothing should stay connected that is not in use. */
+ipcMain.handle('leave-line', () => {
+  if (line && line.child !== tunnel) closeLine();
+  tell();
 });
 /** Changes some settings, restarting the studio if it is on. False when something is wrong, or the person decided not to stop it. */
 ipcMain.handle('change', async (_e, given: { settings: Partial<Settings>; secrets: Partial<Secrets>; start: boolean }) => {
@@ -416,6 +452,7 @@ app.on('before-quit', (e) => {
     if (!yes) return;
     leaving = true;
     stop();
+    closeLine();
     app.quit();
   });
 });

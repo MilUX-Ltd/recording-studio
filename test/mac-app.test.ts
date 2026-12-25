@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { explain } from '../mac/reach.ts';
-import { type Secrets, defaults, heal, problems, tidyToken } from '../mac/settings.ts';
+import { type Secrets, defaults, hasToken, heal, lineSays, problems, tidyToken } from '../mac/settings.ts';
 
 const nothing = (): Secrets => ({ tunnelToken: '', relayToken: '', speechKey: '', setupCode: 'x' });
 
@@ -24,6 +24,18 @@ test('the token is found in whichever command was copied', () => {
   const token = `eyJ${'a1B2'.repeat(20)}`;
   assert.equal(tidyToken(`sudo cloudflared service install ${token}\n`), token);
   assert.equal(tidyToken(`cloudflared tunnel run --token ${token}`), token);
+});
+
+test('a command copied by hand, with its middle hidden, is not taken for a whole one', () => {
+  assert.ok(!hasToken('cloudflared.exe service install eyJhIjoi********************MSJ9'));
+  assert.ok(hasToken(`cloudflared.exe service install eyJ${'a1B2'.repeat(20)}`));
+});
+
+test('Cloudflare’s own words say whether the connection is up', () => {
+  assert.equal(lineSays('2026-01-01T00:00:00Z INF Registered tunnel connection connIndex=0 location=lhr01'), 'ok');
+  assert.equal(lineSays('ERR Register tunnel error from server side error="Unauthorized: Invalid tunnel secret"'), 'refused');
+  assert.equal(lineSays('Provided Tunnel token is not valid.'), 'refused');
+  assert.equal(lineSays('INF Starting tunnel tunnelID=x'), null);
 });
 
 test('each way an address can fail says what to do', () => {

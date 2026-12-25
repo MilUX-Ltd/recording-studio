@@ -46,6 +46,15 @@ export function tidyAddress(typed: string): string {
 /** People often copy the whole command that Cloudflare shows. The token is the long part at the end. */
 export const tidyToken = (typed: string) => /(eyJ[\w+/=-]{40,})/.exec(typed)?.[1] ?? typed.trim();
 
+/** Whether a whole token is in there. Cloudflare shows its command with stars over the middle, so one copied by hand has a hole in it. */
+export const hasToken = (typed: string) => /eyJ[\w+/=-]{40,}/.test(typed);
+
+/** What Cloudflare's program says as it connects. Null for the many lines that change nothing. */
+export function lineSays(log: string): 'ok' | 'refused' | null {
+  if (/Unauthorized|token is not valid/i.test(log)) return 'refused';
+  return log.includes('Registered tunnel connection') ? 'ok' : null;
+}
+
 /** Turns off whatever is only half set up, so that it cannot stop the studio from starting. */
 export function heal(s: Settings, k: Secrets): Settings {
   const out = { ...s };
