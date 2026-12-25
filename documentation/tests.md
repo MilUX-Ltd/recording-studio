@@ -32,6 +32,7 @@
 | Only a later version counts as an update | `test/mac-updates.test.ts` |
 | Updates are offered only while the studio is off, and a copy that cannot update itself says where to get the new one | `mac/test/app.e2e.ts` |
 | The release script signs an app, and an installed copy downloads a newer one, replaces itself and opens again | `mac/test/update.e2e.ts`, on GitHub's Mac with a made-up certificate. Apple's approval is checked only in a real release |
+| The server script does not stop a busy studio, starts the right parts, keeps a token hidden and says why guests cannot get in | `test/studio-script.test.ts`, and `test/docker.sh` on GitHub |
 | The Docker set-up starts, and the backup, restore and password commands in the guide work | `test/docker.sh`, on GitHub |
 | Three people record together and the result renders | `e2e/studio.e2e.ts` |
 | A guest who goes offline and then crashes loses no more than the last few seconds | `e2e/studio.e2e.ts` |

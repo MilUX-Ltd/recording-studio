@@ -2,9 +2,15 @@
 
 Versions follow [Semantic Versioning](https://semver.org). What counts as the public interface is in [CONTEXT.md](CONTEXT.md).
 
-## 0.2.0, 25 December 2026
+## 0.3.0, unreleased
 
-The second test version. It was not published.
+Added:
+
+- Skills that help an AI assistant take someone through setting up a studio and looking after it.
+- `deploy/studio.sh` turns a server on and off, refuses to stop one that is busy, and says why guests cannot get in.
+- Every skill carries a version.
+
+## 0.2.0, unreleased
 
 Everything from 0.1.0 is kept when you update. The first account becomes the owner.
 
