@@ -1,6 +1,9 @@
 ---
 name: record-conversation
 description: Set up and run a podcast or interview recording in Recording Studio, from invitation to finished files. Use when someone wants to plan, invite guests to, start, watch over or stop a recording, and the Recording Studio tools are connected.
+metadata:
+  version: "0.1.0"
+  version_date: "2026-12-25"
 ---
 
 # Record a conversation

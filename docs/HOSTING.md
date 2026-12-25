@@ -40,11 +40,13 @@ cp .env.example .env
 3. Start the studio:
 
    ```sh
-   docker compose --profile tunnel up -d app tunnel
-   docker compose logs app
+   sh deploy/studio.sh on
+   sh deploy/studio.sh code
    ```
 
-4. Open `https://<your domain>/setup` and enter the setup code from the log. This makes your account.
+   The first says when guests can reach the studio. The second shows your setup code.
+
+4. Open `https://<your domain>/setup` and enter the setup code. This makes your account.
 5. [Test it from outside](TUNNEL.md#5-test-it-from-outside), then read [before you invite anyone](#before-you-invite-anyone). If guests cannot see or hear you, add [Cloudflare's relay](TUNNEL.md#if-a-guest-cannot-see-or-hear-you).
 6. To download recordings, do not go through the tunnel. From your own computer, run `ssh -L 3000:localhost:3000 you@your-server`, leave it open, and go to <http://localhost:3000>. It is faster, and Cloudflare's free service is not meant for large files.
 
@@ -69,11 +71,13 @@ cp .env.example .env
 4. Start it:
 
    ```sh
-   docker compose up -d
-   docker compose logs app
+   sh deploy/studio.sh on
+   sh deploy/studio.sh code
    ```
 
-5. Open `https://<your domain>/setup` and enter the setup code from the log. The first certificate can take a minute.
+   The first says when guests can reach the studio. The second shows your setup code.
+
+5. Open `https://<your domain>/setup` and enter the setup code. The first certificate can take a minute.
 6. Test from a second computer on another network, such as a phone hotspot. Record a minute, stop, and check that the files appear. Then read [before you invite anyone](#before-you-invite-anyone).
 
 If people on strict networks cannot connect, the relay may have the wrong address for your server. Some providers give a server a private address and a public one. Set `LOCAL_IP` to the private one and `EXTERNAL_IP` to the public one in `.env`.
@@ -131,6 +135,18 @@ See [transcripts](TRANSCRIPTS.md). With Docker, use a speech server on this mach
 
 Run every command here in the project's folder.
 
+### Turn it on and off
+
+A home server does not need to run all the time. This works out from `.env` which parts you use.
+
+```sh
+sh deploy/studio.sh on
+sh deploy/studio.sh off
+sh deploy/studio.sh status
+```
+
+`off` refuses while anyone is recording or uploading, or while a recording is being prepared. `status` says the same, whether guests can reach the studio, and if not, why. To check the web address, it asks Cloudflare's public address service whether yours exists.
+
 ### Change a setting
 
 Edit `.env`, then start the studio again in the way you first did, which is `docker compose --profile tunnel up -d app tunnel` at home or `docker compose up -d` in the cloud. `docker compose restart` is not enough, because it does not read `.env` again.
@@ -149,11 +165,11 @@ docker compose pull caddy turn
 docker compose up -d --build --force-recreate
 ```
 
-Read the [changelog](../CHANGELOG.md) first. Update at least every month or two, because this also brings security fixes for the parts other people make.
+Read [what is new](https://github.com/MilUX-Ltd/recording-studio/blob/main/CHANGELOG.md) first. Updating leaves the studio on. Update at least every month or two, because this also brings security fixes for the parts other people make.
 
 ### Back up
 
-There are two things to keep: the database, and the recordings. Stop the studio first, so that nothing changes as you copy.
+There are two things to keep: the database, and the recordings. The copy needs as much space again as your recordings, so check with `df -h`, and write it to another disk if there is not enough. Stop the studio first, so that nothing changes as you copy.
 
 ```sh
 docker compose stop app
@@ -162,7 +178,7 @@ docker compose run --rm --no-deps -T --entrypoint tar app -cf - -C /recordings .
 docker compose start app
 ```
 
-If you set `RECORDINGS` to a folder of your own, you can back up that folder in your usual way in place of the third line. Include its hidden file. Keep the copies on another machine, and keep them private: they hold everything.
+If you set `RECORDINGS` to a folder of your own, you can back up that folder in your usual way in place of the third line. Include its hidden file. If any line reports an error, the copy is not complete. To check one, run `tar -tf studio-recordings.tar > /dev/null`, which says nothing if the file is whole. Keep the copies on another machine, and keep them private: they hold everything.
 
 ### Restore
 
@@ -208,8 +224,11 @@ Each host can [download and delete their recordings](HOST-GUIDE.md#free-some-spa
 
 ## When something is wrong
 
+Start with `sh deploy/studio.sh status`.
+
 | What you see | Likely cause |
 |---|---|
+| Your address works on a phone, but not at home | Your network remembers an older answer. It clears by itself, usually within the hour |
 | Guests sometimes get "This invitation link no longer works", or you are asked to sign in again and again | Two computers may be using the same tunnel token. [Each studio needs its own](TUNNEL.md) |
 | People cannot see or hear each other | The relay ports are closed, or a home set-up has no relay. Recording still works. See [the tunnel guide](TUNNEL.md#if-a-guest-cannot-see-or-hear-you) or the ports above |
 | The browser never asks for the camera | The page is not on HTTPS, or was blocked earlier. Select the icon beside the web address |

@@ -1,6 +1,6 @@
 {
   "name": "recording-studio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Self-hosted remote recording studio for podcasts and interviews. Every participant is recorded locally at full quality.",
   "license": "MIT",
   "private": true,

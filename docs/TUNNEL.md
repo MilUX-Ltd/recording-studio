@@ -27,10 +27,10 @@ This guide uses Cloudflare Tunnel, because it is free and lets you use your own 
 
 ![Pasting the command from Cloudflare into the Mac app](images/mac-app-own-address.png)
 
-**Docker.** Paste the command somewhere private and copy only the long part that starts with `ey`. That is the token. Put it in `.env` as `TUNNEL_TOKEN`, then:
+**Docker.** On the server, in the project's folder, run this and paste the command when it asks. It keeps only the token, in `.env`, and says when the tunnel is connected. What you paste stays hidden.
 
 ```sh
-docker compose --profile tunnel up -d --no-deps tunnel
+sh deploy/studio.sh token
 ```
 
 **From the code.** [Install cloudflared](https://developers.cloudflare.com/tunnel/downloads/), then run `cloudflared tunnel run --token <your token>` and leave it running.
@@ -43,6 +43,8 @@ Cloudflare's page then shows the connection, and **Continue** works. Select it.
 2. Choose a name and your domain, such as `studio` and `example.com`.
 3. For the service URL, enter `http://localhost:3000`. If you run the studio with Docker, enter `http://app:3000` instead.
 4. Select **Add route**.
+
+Do not open the address before this. Your network may remember that it did not exist, for up to an hour. If that happens, try a phone with Wi-Fi off.
 
 ## 4. Tell the studio its address
 
@@ -80,7 +82,7 @@ Or ask the guest to try a phone hotspot.
 
 - **Downloading.** Cloudflare's free service is meant for web pages, not for serving large video files. On the computer that runs the studio, open `http://localhost:3000` to download recordings. It is faster too.
 - **Do not put Cloudflare Access in front of the studio.** Guests would have to sign in to Cloudflare. The studio has its own sign-in.
-- **If your token leaks,** make a new one on the tunnel's page at once and replace it in the studio. Someone who has it could pretend to be your studio and receive what guests send. They could not read what is already on your disk.
+- **If your token leaks,** delete the tunnel and make another, or make a new token on the tunnel's page. Then give the new one to the studio as in step 2. A new tunnel also needs its route again, as in step 3. Someone who has it could pretend to be your studio and receive what guests send. They could not read what is already on your disk.
 
 ## Other tunnels
 

@@ -6,7 +6,7 @@ You send a link. Your guests open it in Chrome, check their camera and join. The
 
 ![Two people being recorded in the studio, with their picture quality, a "Recorded safely" label and the recording controls](docs/images/studio-recording.png)
 
-Status: 0.2.0, an early version. Do a test recording before you rely on it.
+Status: 0.3.0, an early version. Do a test recording before you rely on it.
 
 ## Why it is good at this
 
@@ -30,6 +30,12 @@ It has no editing screen, live streaming or phone app. [Common questions](docs/Q
 You choose where recordings are kept and how they are transcribed in all three. You can [move from one to another](docs/HOSTING.md#move-to-another-computer) later.
 
 **There is no finished version to download yet.** Until the first one appears on the [releases page](https://github.com/MilUX-Ltd/recording-studio/releases), Mac users can [build the app](documentation/building-the-mac-app.md). The two servers work from this repository today.
+
+**Want some help?** Ask an AI assistant that can read web pages, such as Claude or ChatGPT:
+
+> Read https://raw.githubusercontent.com/MilUX-Ltd/recording-studio/main/skills/set-up-studio/SKILL.md and help me set up a recording studio.
+
+It helps you choose, then takes you through it a step at a time. Never paste a password or token into the chat. [More about skills](docs/AI-TOOLS.md#skills).
 
 At home, guests reach the studio through a [secure tunnel](docs/TUNNEL.md), so you open nothing on your router.
 

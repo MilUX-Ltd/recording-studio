@@ -62,10 +62,12 @@ To disconnect one, open **Settings**, then **AI tools**, and select **Disconnect
 
 ## Skills
 
-A skill is a short set of instructions that teaches an assistant how to do a job well. There are two in the [skills](../skills) folder:
+A skill is a short set of instructions that teaches an assistant how to do a job well. There are four in the [skills](../skills) folder:
 
 | Skill | For |
 |---|---|
+| [set-up-studio](../skills/set-up-studio/SKILL.md) | Choosing how to run a studio, and setting it up one checked step at a time |
+| [look-after-studio](../skills/look-after-studio/SKILL.md) | On and off, updates, backups, and finding out why guests cannot get in |
 | [record-conversation](../skills/record-conversation/SKILL.md) | Planning, inviting, recording and handing over, through the connection above |
 | [edit-recording](../skills/edit-recording/SKILL.md) | Agreeing and making an edit, through the connection or with files on your computer |
 
@@ -75,5 +77,11 @@ They use the open `SKILL.md` format and name no particular assistant.
 - **To use one everywhere,** copy its folder to where your assistant keeps skills, such as `~/.claude/skills` for Claude Code.
 - **Claude apps:** zip the skill's folder and upload it with your other skills in settings.
 - **Anything else:** paste the text of `SKILL.md` into your project's instructions.
+
+The first two need no connection to the studio, because there may not be one yet. To use them in any assistant that can read web pages, say this:
+
+> Read https://raw.githubusercontent.com/MilUX-Ltd/recording-studio/main/skills/set-up-studio/SKILL.md and help me set up a recording studio.
+
+The skills tell your assistant never to ask for passwords or tokens. If one asks anyway, do not give it. You enter those yourself, in the app or on the server.
 
 The connection works without the skills. They make the results better and more consistent.

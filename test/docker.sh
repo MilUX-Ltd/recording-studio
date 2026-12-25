@@ -16,7 +16,7 @@ say 'Start'
 cp .env.example .env
 sed -i "s/^TURN_SECRET=.*/TURN_SECRET=$(openssl rand -hex 32)/" .env
 up
-CODE=$(docker compose logs app | sed -n 's/.*[Ss]etup code[^:]*: *\([A-Za-z0-9_-]*\).*/\1/p' | tail -1)
+CODE=$(sh deploy/studio.sh code | sed -n 's/.*[Ss]etup code[^:]*: *\([A-Za-z0-9_-]*\).*/\1/p' | tail -1)
 post /api/setup "{\"token\":\"$CODE\",\"name\":\"Holly\",\"email\":\"holly@example.com\",\"password\":\"correct horse battery\"}"
 post /api/sessions '{"title":"Kept in the backup"}'
 
@@ -24,6 +24,17 @@ say 'The relay starts and stays up'
 docker compose up -d --no-deps turn
 sleep 5
 [ "$(docker compose ps --status running --services | grep -c '^turn$')" = 1 ] || { docker compose logs turn; exit 1; }
+
+say 'Off waits for a recording'
+sh deploy/studio.sh code | grep 'no code to use'
+sql() { docker compose exec -T app node --disable-warning=ExperimentalWarning -e "new (require('node:sqlite').DatabaseSync)('/data/studio.db').exec(process.argv[1])" "$1"; }
+sql "INSERT INTO takes (id, session_id, number, started_at) SELECT 'busy', id, 1, 1 FROM sessions"
+if sh deploy/studio.sh off; then exit 1; fi
+sql "DELETE FROM takes WHERE id = 'busy'"
+sh deploy/studio.sh off
+[ -z "$(docker compose ps --status running --services)" ]
+docker compose up -d --no-deps app
+for _ in $(seq 60); do curl -fsS "$HERE/healthz" > /dev/null 2>&1 && break; sleep 1; done
 
 say 'Back up'
 docker compose stop app
