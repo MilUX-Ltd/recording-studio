@@ -2,7 +2,7 @@
 
 The whole studio in one app: nothing else to install, and no Terminal. Your recordings stay on your Mac, or on any disk or network drive you choose.
 
-You need a Mac with Apple silicon (M1 or later), macOS 13 or later, and Google Chrome.
+You need a Mac with Apple silicon (M1 or later), macOS 13.3 or later, and Google Chrome.
 
 ## Install
 

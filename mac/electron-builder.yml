@@ -5,6 +5,7 @@ productName: Recording Studio
 directories: { output: dist, buildResources: build }
 asar: false
 npmRebuild: false
+afterPack: scripts/sign-locally.cjs
 electronLanguages: [en, en_GB]
 files: [main.ts, preload.cjs, settings.ts, "window/**", package.json]
 extraResources:
@@ -16,7 +17,7 @@ extraResources:
 mac:
   category: public.app-category.productivity
   icon: build/icon.png
-  minimumSystemVersion: "13.0"
+  minimumSystemVersion: "13.3"
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.plist

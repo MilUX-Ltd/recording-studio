@@ -221,7 +221,7 @@ function openInChrome(url: string) {
     spawn('open', ['-a', 'Google Chrome', url]).on('exit', (code) => {
       if (code) void shell.openExternal(url);
       resolve();
-    });
+    }).on('error', () => resolve(shell.openExternal(url)));
   });
 }
 

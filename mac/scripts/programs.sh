@@ -15,7 +15,7 @@ WHISPER_SHA=870ba21409cdf66697dc4db15ebdb13bc67037d76c7cc63756c81471d8f1731a
 CLOUDFLARED=2026.12.2
 CLOUDFLARED_SHA=9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3
 
-if [ "$(uname)" = Darwin ]; then export MACOSX_DEPLOYMENT_TARGET=13.0; fi
+if [ "$(uname)" = Darwin ]; then export MACOSX_DEPLOYMENT_TARGET=13.3; fi
 
 # get <address> <sha256> <file>
 get() {

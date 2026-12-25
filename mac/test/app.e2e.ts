@@ -1,11 +1,15 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { type ElectronApplication, type Page, _electron, chromium, expect, test } from '@playwright/test';
 
 const root = join(import.meta.dirname, '..');
-const electron = createRequire(import.meta.url)('electron') as unknown as string;
+/** A packaged app to test, such as dist/mac-arm64/Recording Studio.app. Without one, the source folder is run. */
+const packaged = process.env.APP && resolve(process.env.APP);
+const electron = packaged ? join(packaged, 'Contents/MacOS/Recording Studio') : createRequire(import.meta.url)('electron') as unknown as string;
+const bin = packaged ? join(packaged, 'Contents/Resources/bin') : join(root, 'bin');
+const mac = process.platform === 'darwin';
 const shots = process.env.SHOTS;
 let app: ElectronApplication;
 let win: Page;
@@ -25,15 +29,20 @@ let home: string;
 const launch = async () => {
   app = await _electron.launch({
     executablePath: electron,
-    args: [root, '--no-sandbox', '--password-store=basic'], cwd: root,
-    // With no PATH, only the programs inside the app can be found.
-    env: { ...process.env, NODE_OPTIONS: '', PATH: '', HOME: home, XDG_VIDEOS_DIR: join(home, 'Videos'), STUDIO_APP_DATA: join(home, 'app') } as Record<string, string>,
+    args: [...(packaged ? [] : [root]), ...(mac ? [] : ['--no-sandbox', '--password-store=basic'])], cwd: root,
+    // With this PATH, only the programs inside the app can be found, and a stand-in for the Mac's own "open".
+    env: { ...process.env, NODE_OPTIONS: '', PATH: join(home, 'bin'), HOME: home, XDG_VIDEOS_DIR: join(home, 'Videos'), STUDIO_APP_DATA: join(home, 'app') } as Record<string, string>,
   });
   win = await app.firstWindow();
 };
 test.beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'studio-app-'));
-  mkdirSync(join(home, 'Videos'));
+  mkdirSync(join(home, 'Videos/Recording Studio'), { recursive: true });
+  mkdirSync(join(home, 'bin'));
+  mkdirSync(join(home, 'app'));
+  writeFileSync(join(home, 'bin/open'), `#!/bin/sh\necho "$3" > "${home}/opened"\n`, { mode: 0o755 });
+  // A Mac's Movies folder is always the real one, so tests name their own.
+  if (mac) writeFileSync(join(home, 'app/settings.json'), JSON.stringify({ recordings: join(home, 'Videos/Recording Studio') }));
 });
 test.afterEach(async () => {
   await app?.close().catch(() => {});
@@ -54,8 +63,9 @@ test('the app starts a studio that works, using only what is inside the app, and
     shell.openExternal = async (url) => void ((globalThis as { opened?: string }).opened = url);
   });
   await win.getByRole('button', { name: 'Open the studio in Chrome' }).click();
-  await expect.poll(() => app.evaluate(() => (globalThis as { opened?: string }).opened)).toMatch(/#setup=/);
-  const url = (await app.evaluate(() => (globalThis as { opened?: string }).opened))!;
+  const opened = async () => (mac ? existsSync(join(home, 'opened')) && readFileSync(join(home, 'opened'), 'utf8').trim() : app.evaluate(() => (globalThis as { opened?: string }).opened));
+  await expect.poll(opened).toMatch(/#setup=/);
+  const url = String(await opened());
 
   const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   const context = await browser.newContext({ permissions: ['camera', 'microphone'] });
@@ -118,7 +128,7 @@ test('settings are kept, secrets are never shown again, and mistakes are explain
 
 test('a temporary address reaches guests, and a missing disk is reported rather than replaced', async () => {
   // Stands in for Cloudflare's program, which needs the internet.
-  const real = join(root, 'bin/cloudflared');
+  const real = join(bin, 'cloudflared');
   const kept = existsSync(real);
   if (kept) renameSync(real, `${real}.kept`);
   writeFileSync(real, '#!/bin/sh\necho "INF |  https://quiet-river-example.trycloudflare.com  |" >&2\nexec /bin/sleep 60\n');

@@ -14,6 +14,10 @@ In the same hour the microphone lost about a second in several small pieces. We 
 
 A warning for silent microphones read the level meter once a second. People pause, so it raised false alarms. A warning to stop talking has to be right, so the recorder now notes when any recorded sample was last above the noise. Found by a test with a voice that comes and goes.
 
+## An app with no certificate still needs a signature (0.1.0)
+
+The first Mac app that GitHub built skipped signing, because it had no certificate. electron-builder changes Electron's files, so the signature they came with no longer matches. A Mac with Apple silicon calls such a download "damaged" and offers no way to open it. `mac/scripts/sign-locally.cjs` now signs every build without naming anyone, and the workflow checks it and records with the packaged app.
+
 ## Electron waits for its own first script (0.1.0)
 
 The Mac app hung at launch with nothing in the log. `await app.whenReady()` at the top of a module waits for an event that Electron sends only once that module has finished loading. Use `app.whenReady().then(...)`.

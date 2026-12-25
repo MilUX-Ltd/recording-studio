@@ -37,6 +37,19 @@ jobs:
           fi
           npm run app -- --publish never
           rm -f "$RUNNER_TEMP/key.p8"
+      - name: Check that a Mac will open it
+        run: |
+          APP="mac/dist/mac-arm64/Recording Studio.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          for program in "$APP"/Contents/Resources/bin/*; do
+            file -b "$program" | grep -q Mach-O || continue
+            if otool -L "$program" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib|/System)/'; then echo "$program needs something that is not on every Mac."; exit 1; fi
+          done
+      - run: npx playwright install chromium
+      - name: Record something with it
+        working-directory: mac
+        env: { APP: "dist/mac-arm64/Recording Studio.app" }
+        run: npx --prefix .. playwright test --config playwright.config.ts --trace off
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: mac-app, path: "mac/dist/*.dmg" }
       - name: Draft release
