@@ -2,15 +2,16 @@
 // Recording happens in Chrome, which is what guests use too.
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { BrowserWindow, type UtilityProcess, app, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, shell, utilityProcess } from 'electron';
+import { BrowserWindow, type UtilityProcess, app, autoUpdater, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, shell, utilityProcess } from 'electron';
 import { reachable } from './reach.ts';
 import { MODEL, PORT, type Secrets, type Settings, defaults, environment, hasToken, heal, lineSays, problems, tidyAddress, tidyToken } from './settings.ts';
+import { newer } from './updates.ts';
 
 const here = import.meta.dirname;
 const resources = app.isPackaged ? process.resourcesPath : here;
@@ -19,6 +20,9 @@ const BIN = join(resources, 'bin');
 if (process.env.STUDIO_APP_DATA) app.setPath('userData', process.env.STUDIO_APP_DATA);
 const HOME = app.getPath('userData');
 const LOCAL = `http://localhost:${PORT}`;
+/** Where new versions come from, and whether this copy is signed, which macOS needs before an app can replace itself. */
+const me = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')) as { releases: string };
+const SIGNED = existsSync(join(resources, 'signed'));
 
 let settings: Settings;
 let secrets: Secrets;
@@ -42,6 +46,8 @@ let leaving = false;
 let reach = 'checking';
 let steps = { account: false, recorded: false };
 let chrome = true;
+/** 'by-hand' means there is a new version that this copy cannot put in place itself. */
+let update: { stage: '' | 'looking' | 'latest' | 'getting' | 'ready' | 'by-hand' | 'failed'; version: string } = { stage: '', version: '' };
 /** Goes up with every start and stop, so that a slow start that has been overtaken gives up. */
 let turn = 0;
 
@@ -77,7 +83,7 @@ function folderName() {
   return inside.startsWith('..') ? settings.recordings : inside;
 }
 const state = () => ({
-  settings, phase, address, problem, reach, line: line?.says ?? '', steps, chrome, fetching, folderName: folderName(), modelReady: existsSync(modelFile()),
+  settings, phase, address, problem, reach, update, version: app.getVersion(), line: line?.says ?? '', steps, chrome, fetching, folderName: folderName(), modelReady: existsSync(modelFile()),
   has: { tunnelToken: Boolean(secrets.tunnelToken), relayToken: Boolean(secrets.relayToken), speechKey: Boolean(secrets.speechKey) },
 });
 const tell = () => win?.webContents.send('state', state());
@@ -281,6 +287,41 @@ async function restart() {
   if (mine === turn) await start();
 }
 
+// ---- New versions ----
+
+const updateIs = (stage: typeof update.stage, version = update.version) => {
+  update = { stage, version };
+  tell();
+};
+/** Looks for a new version, and downloads it. Never while the studio is on, because a call needs the connection. */
+async function findUpdate() {
+  if (phase !== 'off' || ['looking', 'getting', 'ready'].includes(update.stage)) return;
+  updateIs('looking');
+  const from = `${me.releases}/latest/download/update.json`;
+  try {
+    const res = await fetch(from, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok && res.status !== 404) throw new Error(`it answered ${res.status}`);
+    const latest = res.ok ? (await res.json()).currentRelease : null;
+    if (!newer(latest, app.getVersion())) return updateIs('latest');
+    // macOS replaces an app only where it was properly installed, and only with one signed by the same people.
+    if (!SIGNED || !app.isInApplicationsFolder()) return updateIs('by-hand', latest);
+    if (phase !== 'off') return updateIs('');
+    updateIs('getting', latest);
+    autoUpdater.setFeedURL({ url: from, serverType: 'json' });
+    autoUpdater.checkForUpdates();
+  } catch {
+    updateIs('failed');
+  }
+}
+// From here macOS waits for the app to quit, and then puts the new version in its place.
+autoUpdater.on('update-downloaded', () => updateIs('ready'));
+autoUpdater.on('update-not-available', () => updateIs('latest'));
+autoUpdater.on('error', (e) => {
+  console.error('The update did not work.', e.message);
+  leaving = false;
+  updateIs('by-hand');
+});
+
 // ---- The speech model ----
 
 async function fetchModel() {
@@ -370,6 +411,13 @@ ipcMain.handle('stop', async () => {
   tell();
 });
 ipcMain.handle('check', () => (phase === 'on' && settings.reach !== 'here' ? void watchReach(turn) : undefined));
+ipcMain.handle('find-update', () => findUpdate());
+ipcMain.handle('update', () => {
+  if (update.stage !== 'ready' || phase !== 'off') return;
+  leaving = true;
+  closeLine();
+  autoUpdater.quitAndInstall();
+});
 ipcMain.handle('copy', () => clipboard.writeText(LOCAL));
 ipcMain.handle('choose-folder', async () => {
   const { filePaths: [folder] } = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], defaultPath: settings.recordings });
@@ -379,7 +427,7 @@ ipcMain.handle('guide', (_e, page: string) => {
   const guides = 'https://github.com/MilUX-Ltd/recording-studio/blob/main/docs';
   const pages: Record<string, string> = {
     help: `${guides}/MAC-APP.md`, privacy: `${guides}/PRIVACY.md`, relay: `${guides}/TUNNEL.md#if-a-guest-cannot-see-or-hear-you`,
-    chrome: 'https://www.google.com/chrome/', cloudflare: 'https://dash.cloudflare.com/', tunnels: 'https://dash.cloudflare.com/?to=/:account/tunnels',
+    download: `${me.releases}/latest`, chrome: 'https://www.google.com/chrome/', cloudflare: 'https://dash.cloudflare.com/', tunnels: 'https://dash.cloudflare.com/?to=/:account/tunnels',
   };
   if (Object.hasOwn(pages, page)) return shell.openExternal(pages[page]);
 });
@@ -457,4 +505,5 @@ app.on('before-quit', (e) => {
   });
 });
 // Not awaited at the top of the file: Electron is only ready once this file has finished loading.
-void app.whenReady().then(load).then(show);
+void app.whenReady().then(load).then(show).then(findUpdate);
+setInterval(findUpdate, 6 * 3_600_000).unref();

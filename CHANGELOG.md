@@ -24,4 +24,5 @@ First version.
 - The Mac app leads you to a first test recording, then helps you add guests, transcripts and an AI assistant one at a time. It connects to Cloudflare as soon as you paste the command, and checks from outside that guests can get in.
 - Guides for hosts, guests and each way of running it, from download to a finished episode, with common questions.
 - Hardened against strangers and hostile guests after a security read. The threat model lists what was added.
+- The Mac app updates itself, only while the studio is off.
 - Three ways to run it: a Mac app, a home server behind a tunnel, and a cloud server with HTTPS and its own relay.

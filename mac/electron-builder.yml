@@ -1,5 +1,4 @@
-# Signing uses the "Developer ID Application" certificate in your keychain. Notarising reads APPLE_API_KEY, APPLE_API_KEY_ID and
-# APPLE_API_ISSUER from the environment. Nothing about who signs belongs in this file. See documentation/building-the-mac-app.md.
+# This makes an app that does not name who made it. scripts/release.sh signs it afterwards, on a Mac that holds the signing details.
 appId: uk.co.milux.recording-studio
 productName: Recording Studio
 directories: { output: dist, buildResources: build }
@@ -7,19 +6,17 @@ asar: false
 npmRebuild: false
 afterPack: scripts/sign-locally.cjs
 electronLanguages: [en, en_GB]
-files: [main.ts, preload.cjs, reach.ts, settings.ts, "window/**", package.json]
+files: [main.ts, preload.cjs, reach.ts, settings.ts, updates.ts, "window/**", package.json]
 extraResources:
   - { from: stage, to: studio }
   # Named separately because electron-builder leaves out folders with this name.
   - { from: stage/node_modules, to: studio/node_modules }
   - { from: bin, to: bin }
   - { from: ../THIRD-PARTY.md, to: THIRD-PARTY.md }
+artifactName: Recording-Studio-${version}.${ext}
 mac:
   category: public.app-category.productivity
   icon: build/icon.png
   minimumSystemVersion: "13.3"
-  hardenedRuntime: true
-  gatekeeperAssess: false
-  entitlements: build/entitlements.plist
-  entitlementsInherit: build/entitlements.plist
+  identity: null
   target: [dmg, zip]
