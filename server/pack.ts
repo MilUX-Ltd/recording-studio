@@ -5,8 +5,8 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Db, MarkerRow, SessionRow, TakeRow, TrackRow } from './db.ts';
 import type { Storage } from './storage.ts';
-import { type SpeechChoice, transcribe } from '../tools/speech.ts';
-import { findLag, fitClock } from './sync.ts';
+import { type SpeechChoice, ffmpeg as measure, transcribe } from '../tools/speech.ts';
+import { findGaps, findLag, fitClock } from './sync.ts';
 
 const RATE = 48_000;
 const PROBE_RATE = 8_000;
@@ -215,8 +215,10 @@ export class PackBuilder {
     const items = tracks.map((t) => {
       const info = JSON.parse(t.probe!) as Probe;
       const nominal = t.sample_rate ?? RATE;
-      const clock = t.kind === 'mic' ? fitClock(this.db.marks(t), nominal, t.started_at) : { startMs: t.started_at, rate: nominal };
-      return { t, info, clock, nominal, offset: (clock.startMs - take.started_at) / 1000, duration: (info.duration * nominal) / clock.rate };
+      const { gaps, marks } = t.kind === 'mic' ? findGaps(this.db.marks(t), nominal) : { gaps: [], marks: [] };
+      const clock = t.kind === 'mic' ? fitClock(marks, nominal, t.started_at) : { startMs: t.started_at, rate: nominal };
+      const lost = gaps.reduce((n, g) => n + g.ms, 0) / 1000;
+      return { t, info, clock, nominal, gaps, offset: (clock.startMs - take.started_at) / 1000, duration: (info.duration * nominal) / clock.rate + lost };
     });
     const length = Math.max(...items.map((i) => i.offset + i.duration), 0.1);
 
@@ -226,17 +228,27 @@ export class PackBuilder {
     const screenStems = new Map<string, string>();
     const whole = Math.ceil(length * RATE);
     const makeStem = async (sources: typeof items, stem: string) => {
+      const inputs: string[] = [];
       const graph = sources.map((m, i) => {
         const [from, to] = resampleRatio(m.clock.rate, RATE);
-        // A browser leaves gaps in a screen's sound while it is silent. Fill them, or what follows would come early.
-        const speed = m.t.kind === 'mic' ? `asetrate=${from},aresample=${to},asetrate=${RATE}`
-          : `aresample=${RATE}:async=1:first_pts=0,aformat=channel_layouts=mono`;
         const start = Math.round(m.offset * RATE);
         const place = start >= 0 ? `adelay=${start}S:all=1` : `atrim=start_sample=${-start},asetpts=PTS-STARTPTS`;
-        return `[${i}:a]${speed},${place}[a${i}]`;
+        if (m.t.kind !== 'mic') {
+          // A browser leaves gaps in a screen's sound while it is silent. Fill them, or what follows would come early.
+          inputs.push('-i', join(pack, m.t.file!));
+          return `[${inputs.filter((x) => x === '-i').length - 1}:a]aresample=${RATE}:async=1:first_pts=0,aformat=channel_layouts=mono,${place}[a${i}]`;
+        }
+        // Where the computer dropped sound, silence takes its place. The file goes in once for each stretch between.
+        const file = inputs.filter((x) => x === '-i').length;
+        const pieces = [{ at: 0, ms: 0 }, ...m.gaps].map((g, k, all) => {
+          const end = all[k + 1]?.at;
+          inputs.push('-ss', (g.at / m.nominal).toFixed(6), ...(end ? ['-t', ((end - g.at) / m.nominal).toFixed(6)] : []), '-i', join(pack, m.t.file!));
+          return `[${file + k}:a]asetrate=${from},aresample=${to},asetrate=${RATE},adelay=${Math.round((g.ms * RATE) / 1000)}S:all=1[p${i}_${k}]`;
+        });
+        return `${pieces.join(';')};${pieces.map((_, k) => `[p${i}_${k}]`).join('')}concat=n=${pieces.length}:v=0:a=1,${place}[a${i}]`;
       });
       graph.push(`${sources.map((_, i) => `[a${i}]`).join('')}amix=inputs=${sources.length}:normalize=0,apad=whole_len=${whole},atrim=end_sample=${whole}[out]`);
-      await ffmpeg(...sources.flatMap((m) => ['-i', join(pack, m.t.file!)]), '-filter_complex', graph.join(';'), '-map', '[out]',
+      await ffmpeg(...inputs, '-filter_complex', graph.join(';'), '-map', '[out]',
         '-c:a', 'pcm_s24le', '-rf64', 'auto', join(pack, stem));
       return stem;
     };
@@ -263,9 +275,13 @@ export class PackBuilder {
 
     const files = [...stems.values(), ...screenStems.values()];
     if (files.length) {
-      await ffmpeg(...files.flatMap((f) => ['-i', join(pack, f)]), '-filter_complex',
-        `amix=inputs=${files.length}:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=${RATE}`, '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
-        join(pack, 'synced/mix.m4a'));
+      // Only for a quick listen, so made the quick way: measure, turn up, and hold back the peaks.
+      const inputs = files.flatMap((f) => ['-i', join(pack, f)]);
+      const mix = `amix=inputs=${files.length}:normalize=0`;
+      const heard = (await measure([...inputs, '-filter_complex', `${mix},ebur128=framelog=quiet`, '-f', 'null', '-'], 'info')).toString();
+      const level = Number(/I:\s+(-?[\d.]+) LUFS/.exec(heard)?.[1] ?? -16);
+      await ffmpeg(...inputs, '-filter_complex', `${mix},volume=${Math.min(30, -16 - level).toFixed(1)}dB,alimiter=limit=0.84:level=0`,
+        '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '160k', '-movflags', '+faststart', join(pack, 'synced/mix.m4a'));
     }
 
     const manifest = {
@@ -276,6 +292,7 @@ export class PackBuilder {
         microphones: items.filter((i) => i.t.kind === 'mic' && i.t.participant_id === p.participant_id).map((i) => ({
           file: i.t.file!, offset: round(i.offset), duration: round(i.duration), nominalRate: i.nominal,
           measuredRate: Math.round(i.clock.rate * 1000) / 1000, browserProcessing: Boolean(i.t.processed_audio),
+          ...(i.gaps.length && { lostMs: Math.round(i.gaps.reduce((n, g) => n + g.ms, 0)) }),
         })),
       })),
       screenSound: people.flatMap((p) => screenStems.has(p.participant_id)

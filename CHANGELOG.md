@@ -13,6 +13,7 @@ First version.
 - Recordings upload during the call, and resume after a lost connection, a closed tab or a crash.
 - Edit packs: voices aligned and corrected for drift, original video, markers and a manifest.
 - Shared screens are recorded with their sound.
+- Moments of sound lost by an overloaded computer leave a gap, so that voices stay in time.
 - The host is told to pause when someone's recording is at risk, and what fixes it.
 - Transcripts by themselves, on this computer, on your own speech server or by a service.
 - Recordings can be kept on another disk or a NAS.

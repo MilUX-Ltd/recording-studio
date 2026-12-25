@@ -12,6 +12,8 @@
 | Guests cannot touch each other's tracks; damaged chunks are refused | `test/access.test.ts` |
 | People who start at different times line up within 2 ms, and video within 10 ms | `test/pack.test.ts` |
 | A slow sound card is corrected to within 3 ms after three minutes | `test/pack.test.ts` |
+| Sound that a busy computer dropped leaves a gap of the right length | `test/pack.test.ts`, `test/sync.test.ts` |
+| A guest whose storage is full loses no sound, and is never told it uploaded when it did not | `e2e/studio.e2e.ts` |
 | Missing chunks are reported, and the host can finish without them | `test/pack.test.ts` |
 | A damaged track does not cost the others, and its data is kept | `test/pack.test.ts` |
 | Pack links expire, cannot be altered and open only their own files | `test/access.test.ts`, `test/pack.test.ts` |
@@ -35,6 +37,6 @@ Most serious first.
 1. Real cameras, microphones and computers. The tests use Chromium's simulated devices and software encoding. Do a real rehearsal, above all in 4K.
 2. Calls between different networks. The relay settings were tried by hand over UDP on one machine; TCP was not confirmed. Test both after installing.
 3. Recordings of an hour or more.
-4. The transcript command with a real speech model. Its filtering and layout are tested with made-up words.
+4. Transcripts of ordinary, untidy speech. A real model was tried by hand on a clear recording. The tests use made-up words.
 5. Browsers other than Chrome, and Chrome on Windows.
 6. Screen readers and keyboard-only use. An automated checker (axe, WCAG 2.2 AA) finds no faults, but it catches only some kinds.

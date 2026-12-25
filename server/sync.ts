@@ -49,6 +49,55 @@ export function fitClock(marks: ClockMark[], nominalRate: number, fallbackStartM
   return { startMs: fit.start, rate };
 }
 
+export interface Gap {
+  /** The sample before which sound is missing. */
+  at: number;
+  ms: number;
+}
+
+const GAP_MS = 15;
+const MAX_GAPS = 200;
+
+/**
+ * An overloaded computer drops moments of sound. Everything after comes early, by up to a second or more in an hour, which no steady
+ * rate can explain. Each mark says how far the sound has fallen behind the clock. Late delivery soon recovers and a loss never does,
+ * so a loss is a jump that every later mark confirms. Returns the gaps, and the marks as they would have been without them.
+ */
+export function findGaps(marks: ClockMark[], nominalRate: number): { gaps: Gap[]; marks: ClockMark[] } {
+  const GROUP = 10;
+  if (marks.length < GROUP * 3) return { gaps: [], marks };
+  const ideal = marks.map(([n]) => (n / nominalRate) * 1000);
+  const late = marks.map(([, t], i) => t - ideal[i]!);
+  // A first idea of the card's own steady drift: the usual change from one group to the next. A loss is unusual, so it does not sway a median.
+  const steps: number[] = [];
+  for (let i = GROUP; i + GROUP <= late.length; i += GROUP) {
+    steps.push((Math.min(...late.slice(i, i + GROUP)) - Math.min(...late.slice(i - GROUP, i))) / (ideal[i]! - ideal[i - GROUP]!));
+  }
+  let drift = steps.sort((x, y) => x - y)[(steps.length - 1) >> 1]!;
+  let gaps: (Gap & { index: number })[] = [];
+  let whole = marks;
+  // Each round measures the drift again without the gaps found so far, which then shows the gaps more exactly.
+  for (let round = 0; round < 3; round++) {
+    const floor = late.map((v, i) => v - drift * ideal[i]!);
+    for (let i = floor.length - 2; i >= 0; i--) floor[i] = Math.min(floor[i]!, floor[i + 1]!);
+    gaps = [];
+    // The last few marks have too little after them to confirm anything.
+    for (let i = 1; i < floor.length - 5; i++) {
+      const ms = floor[i]! - floor[i - 1]!;
+      if (ms >= GAP_MS) gaps.push({ index: i, at: Math.round((marks[i - 1]![0] + marks[i]![0]) / 2), ms });
+    }
+    if (gaps.length > MAX_GAPS) gaps = [...gaps].sort((x, y) => y.ms - x.ms).slice(0, MAX_GAPS).sort((x, y) => x.index - y.index);
+    let sum = 0;
+    let next = 0;
+    whole = marks.map(([n, t], i): ClockMark => {
+      while (gaps[next] && gaps[next]!.index <= i) sum += gaps[next++]!.ms;
+      return [n, t - sum];
+    });
+    drift = nominalRate / fitClock(whole, nominalRate, 0).rate - 1;
+  }
+  return { gaps: gaps.map(({ at, ms }) => ({ at, ms: Math.round(ms * 10) / 10 })), marks: whole };
+}
+
 function fft(re: Float64Array, im: Float64Array) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {

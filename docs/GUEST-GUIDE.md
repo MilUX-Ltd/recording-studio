@@ -11,7 +11,7 @@ You need about five minutes before the start. There is nothing to install and no
 - Headphones, if you have them
 - A camera and microphone. The ones in a laptop are fine
 
-Do not use a private or Incognito window. It forgets your recording if it closes.
+Do not use a private or Incognito window. It has little room for a recording, and forgets it if it closes.
 
 ## Joining
 

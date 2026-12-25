@@ -5,7 +5,7 @@ import { uploader } from './uploader.ts';
 const CHUNK_MS = 2000;
 
 export interface Who { participantId: string; token: string; takeId: string; person: string }
-export interface Recording { kind: LocalTrack['kind']; stop(): Promise<void>; /** When this computer last stored a piece. */ savedAt(): number; /** When the recorded sound was last anything but silence. */ heardAt?(): number }
+export interface Recording { kind: LocalTrack['kind']; stop(): Promise<void>; /** When this computer last stored a piece. */ savedAt(): number; /** When the recorded sound was last anything but silence. */ heardAt?(): number; /** When this computer was last seen to be losing sound. */ lostAt?(): number }
 
 const newTrackId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -111,6 +111,14 @@ export async function recordMic(
     parts = [];
     held = 0;
   };
+  // How far the sound has fallen behind the clock. A late delivery recovers within a few pieces. Lost sound does not.
+  let lostAt = -Infinity;
+  const behind: number[] = [];
+  const noteLoss = () => {
+    behind.push(performance.now() - (total / rate) * 1000);
+    if (behind.length > 15) behind.shift();
+    if (behind.length === 15 && Math.min(...behind.slice(10)) - Math.min(...behind.slice(0, 5)) > 100) lostAt = performance.now();
+  };
   let done!: () => void;
   const finished = new Promise<void>((r) => (done = r));
   node.port.onmessage = (e: MessageEvent<{ samples: Float32Array; last: boolean }>) => {
@@ -120,14 +128,19 @@ export async function recordMic(
     if (samples.some((v) => Math.abs(v) > 1e-5)) heardAt = performance.now();
     parts.push(toS24(samples));
     if (held >= (rate * CHUNK_MS) / 1000 || last) {
-      if (!last) writer.track.marks.push([total, serverNow()]);
+      if (!last) {
+        writer.track.marks.push([total, serverNow()]);
+        noteLoss();
+        // So that a recording rescued after a crash still lines up.
+        if (writer.track.marks.length % 10 === 0) void store.saveTrack(writer.track).catch(() => {});
+      }
       flush();
     }
     if (last) done();
   };
   tap.source.connect(node);
   return {
-    kind: 'mic', savedAt: () => writer.savedAt, heardAt: () => heardAt,
+    kind: 'mic', savedAt: () => writer.savedAt, heardAt: () => heardAt, lostAt: () => lostAt,
     stop: async () => {
       node.port.postMessage('stop');
       // If the audio thread has died it will never answer; keep what we have.

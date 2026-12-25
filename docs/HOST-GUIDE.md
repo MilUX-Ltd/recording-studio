@@ -40,7 +40,7 @@ How to record a conversation, from invitation to finished files.
 
 ![The "Pause the conversation" message, saying whose recording is at risk and what to do](images/studio-pause.png)
 
-You see this only when talking on could lose something: a camera or microphone has stopped, a microphone is silent, nothing is being saved, a disk is nearly full, or a guest has gone. It says who, and what to do.
+You see this only when talking on could lose something: a camera or microphone has stopped, a microphone is silent, nothing is being saved, a disk is nearly full, a computer cannot keep up, or a guest has gone. It says who, and what to do.
 
 Stop talking, but **leave the recording running**. The message goes when the problem does. The moment is marked, so you can find and cut it later. If someone has to reload the page, they start being recorded again as soon as they are back.
 

@@ -38,7 +38,7 @@ if [ ! -x "$OUT/ffprobe" ]; then
       --enable-decoder=png,mpeg4,wrapped_avframe,rawvideo,pcm_s16le,pcm_s24le,pcm_f32le,opus,aac,h264,vp8,vp9 \
       --enable-encoder=png,pcm_s16le,pcm_s24le,pcm_f32le,aac \
       --enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb,vp9_superframe,vp9_superframe_split \
-      --enable-filter=adelay,afade,aformat,amix,anull,anullsrc,apad,aresample,asetpts,asetrate,atrim,highpass,loudnorm,volume \
+      --enable-filter=adelay,afade,aformat,alimiter,amix,anull,anullsrc,apad,aresample,asetpts,asetrate,atrim,concat,ebur128,highpass,loudnorm,volume \
       --enable-filter=color,crop,format,fps,null,overlay,pad,scale,setpts,setsar,tile
     make -j"$JOBS" >/dev/null
     strip ffmpeg ffprobe

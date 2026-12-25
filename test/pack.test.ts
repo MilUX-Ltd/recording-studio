@@ -100,6 +100,27 @@ test('a sound card that runs slow is stretched back into time', async () => {
   assert.ok(Math.abs(firstSound(file, 170) - 180) < 0.003, `late click at ${firstSound(file, 170)}`);
 });
 
+test('sound an overloaded computer dropped leaves a gap, not a voice that runs early', async () => {
+  const t0 = Date.now() - 900_000;
+  const { id, takeId, guest } = await sessionWithTake(t0, 200);
+  const token = await guest('Busy');
+  // 400 ms go missing at 90 s, and 60 ms more at 140 s.
+  const missing = (t: number) => (t > 90 ? 0.4 : 0) + (t > 140 ? 0.06 : 0);
+  const realTimes = [1, 100, 180];
+  const data = pcm(clicks(realTimes.map((t) => t - missing(t))), 189.5);
+  const marks = Array.from({ length: 94 }, (_, i) => [Math.round(48_000 * (2 * (i + 1) - missing(2 * (i + 1) + 0.1))), t0 + 2000 * (i + 1)]);
+  await upload(s, token, `busy${takeId}`, { takeId, kind: 'mic', mime: 'audio/pcm', startedAt: t0, sampleRate: 48_000 }, data, 1_000_000, marks);
+  s.packs.schedule(takeId);
+  await s.packs.idle();
+  const dir = join(s.dir, 'sessions', id, takeId, 'pack');
+  for (const t of realTimes) {
+    const sound = firstSound(join(dir, 'synced/busy.wav'), t - 0.9);
+    assert.ok(Math.abs(sound - t) < 0.005, `the sound at ${t} s was heard at ${sound}`);
+  }
+  const { participants: [busy] } = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+  assert.ok(Math.abs(busy.microphones[0].lostMs - 460) < 5, String(busy.microphones[0].lostMs));
+});
+
 test('a lost piece is reported, and the host can finish without it', async () => {
   const t0 = Date.now() - 60_000;
   const { id, takeId, guest } = await sessionWithTake(t0, 6);

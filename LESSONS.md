@@ -2,6 +2,14 @@
 
 Faults that surprised us, newest first. Read the ones that touch what you are changing.
 
+## One refused write ended a recording (0.1.0)
+
+Pieces are saved in a chain of promises. When one save failed, every later link was skipped, so the rest of that voice was never kept, and the guest was still told that it had uploaded. A private window refuses to store more than about 1 GB while reporting that it has ten, so this came after an hour. Now a refused piece is tried again after dropping copies the server has, then held in memory. Nothing in that chain may throw. Only an hour-long recording found it.
+
+## Computers under strain drop sound, and the clock does not stop for it (0.1.0)
+
+In the same hour the microphone lost about a second in several small pieces. We had fitted one steady rate to the whole recording, which put the voice up to half a second out in the middle. `findGaps` now finds each loss and puts silence there. The host is warned while it happens.
+
 ## Silence cannot be judged from a glance at the level (0.1.0)
 
 A warning for silent microphones read the level meter once a second. People pause, so it raised false alarms. A warning to stop talking has to be right, so the recorder now notes when any recorded sample was last above the noise. Found by a test with a voice that comes and goes.

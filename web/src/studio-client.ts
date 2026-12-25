@@ -286,6 +286,7 @@ export class StudioClient {
     if (now - this.heardAt > (this.local.headphones ? 15_000 : 90_000)) return 'silent';
     if (ended('video') || stuck('camera')) return 'camera';
     if (uploader.state.blocked.length) return 'refused';
+    if (now - (this.recordings.find((r) => r.kind === 'mic')?.lostAt?.() ?? -Infinity) < 20_000) return 'busy';
     return this.lowSpace ? 'space' : '';
   }
 
