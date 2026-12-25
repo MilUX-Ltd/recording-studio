@@ -30,9 +30,11 @@ const launch = async () => {
   app = await _electron.launch({
     executablePath: electron,
     args: [...(packaged ? [] : [root]), ...(mac ? [] : ['--no-sandbox', '--password-store=basic'])], cwd: root,
+    // A Mac's keychain is in the real home folder. Without it, macOS stops the app with a question that nobody is there to answer.
     // With this PATH, only the programs inside the app can be found, and a stand-in for the Mac's own "open".
-    env: { ...process.env, NODE_OPTIONS: '', PATH: join(home, 'bin'), HOME: home, XDG_VIDEOS_DIR: join(home, 'Videos'), STUDIO_APP_DATA: join(home, 'app') } as Record<string, string>,
+    env: { ...process.env, NODE_OPTIONS: '', PATH: join(home, 'bin'), ...(!mac && { HOME: home }), XDG_VIDEOS_DIR: join(home, 'Videos'), STUDIO_APP_DATA: join(home, 'app') } as Record<string, string>,
   });
+  app.process().stderr?.on('data', (d) => { if (process.env.CI) process.stderr.write(d); });
   win = await app.firstWindow();
 };
 test.beforeEach(() => {
