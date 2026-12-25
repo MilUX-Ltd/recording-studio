@@ -11,3 +11,6 @@ mac/bin/
 mac/stage/
 mac/dist/
 mac/.build/
+# Backups made as docs/HOSTING.md describes
+studio-data.tgz
+studio-recordings.tar

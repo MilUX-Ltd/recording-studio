@@ -1,6 +1,6 @@
 # Tests
 
-`npm test` and `npm run check` run in CI on every push, and so does `npm run e2e`.
+`npm test`, `npm run check`, `npm run e2e` and `test/docker.sh` run in CI on every push.
 
 ## What is checked
 
@@ -27,6 +27,7 @@
 | A Mac app is signed with every secret or none, and a wrong one stops the build and says which | `test/mac-signing.test.ts`, with made-up certificates |
 | Half-finished Mac app settings cannot stop the studio, and each way an address can fail has its own advice | `test/mac-app.test.ts` |
 | The Mac app leads a new person to a working recording, takes them through their own address, keeps guests' links when other settings change, and hides secrets | `mac/test/app.e2e.ts`, on the packaged app each time GitHub builds it |
+| The Docker set-up starts, and the backup, restore and password commands in the guide work | `test/docker.sh`, on GitHub |
 | Three people record together and the result renders | `e2e/studio.e2e.ts` |
 | A guest who goes offline and then crashes loses no more than the last few seconds | `e2e/studio.e2e.ts` |
 | Screens are separate tracks; muted means silent | `e2e/studio.e2e.ts` |
@@ -38,7 +39,7 @@
 Most serious first.
 
 1. Real cameras, microphones and computers. The tests use Chromium's simulated devices and software encoding. Do a real rehearsal, above all in 4K.
-2. Calls between different networks. The relay settings were tried by hand over UDP on one machine; TCP was not confirmed. Test both after installing.
+2. Calls between different networks. The relay settings were tried by hand over UDP on one machine; TCP was not confirmed. GitHub checks only that the relay starts. Test both after installing.
 3. Recordings of an hour or more. One with simulated people was made by hand, and found two serious faults. Repeat it after changing how recordings are saved or sent.
 4. Transcripts of ordinary, untidy speech. A real model was tried by hand on a clear recording. The tests use made-up words.
 5. Browsers other than Chrome, and Chrome on Windows.

@@ -1,5 +1,5 @@
 # Builds the Mac app. Run it by hand, or push a tag such as v0.1.0 to make a draft release.
-# It signs and notarises when the secrets in docs/MAC-APP.md are set, and stops if only some are, or Apple refuses them.
+# It signs and notarises when the secrets in documentation/building-the-mac-app.md are set, and stops if only some are, or Apple refuses them.
 # With none set, as in a fork, it builds an app that does not name who made it.
 name: Mac app
 on:

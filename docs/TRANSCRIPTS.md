@@ -31,11 +31,17 @@ This does not work with Docker, because a model inside a container cannot use th
 
 Anything that accepts OpenAI's transcription format works, if it can give the time of each word. That includes whisper.cpp's own server, Speaches, and OpenAI.
 
-To run whisper.cpp's server on a machine on your network:
+To run whisper.cpp's server on another machine on your network:
 
-```sh
-whisper-server --model ggml-large-v3-turbo.bin --host 192.0.2.10 --port 8080 --inference-path /v1/audio/transcriptions
-```
+1. Install it. On a Mac, `brew install whisper-cpp`. Elsewhere, follow [its own instructions](https://github.com/ggml-org/whisper.cpp), and choose the build for your graphics card, or it will be slow.
+2. Download a model, as [above](#on-the-same-computer).
+3. Find the machine's address on your network. It often starts with `192.168`.
+4. Start the server, with that address in place of `192.0.2.10`:
+
+   ```sh
+   whisper-server --model ggml-large-v3-turbo.bin --host 192.0.2.10 --port 8080 --inference-path /v1/audio/transcriptions
+   ```
+5. Tell the studio, as below. Make a short recording and check that a transcript appears.
 
 It has no password, so keep it on your own network.
 

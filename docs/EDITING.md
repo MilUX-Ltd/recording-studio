@@ -19,14 +19,21 @@ Use the `synced` files for sound. The sound inside the video files is compressed
 
 ## How to edit
 
-The tools are in the Recording Studio repository. They need Node 22.18 or later and `ffmpeg` (on a Mac: `brew install ffmpeg`).
+The tools are in the [Recording Studio repository](https://github.com/MilUX-Ltd/recording-studio). They need Node 22.18 or later and `ffmpeg` (on a Mac: `brew install ffmpeg`). Get them once, and run every command below in the folder this makes:
+
+```sh
+git clone https://github.com/MilUX-Ltd/recording-studio.git
+cd recording-studio
+```
+
+If you were given an editing link, the command beside it fetches this folder: `node tools/studio.ts pull <link>`. Run it again to resume a download that stopped. Below, `<folder>` is where it was saved.
 
 1. **Transcribe**, unless `transcript.md` is already here. On this computer, with whisper.cpp and a model file: `node tools/studio.ts transcribe <folder> --model <model file>`. With a speech server: `node tools/studio.ts transcribe <folder> --server <address>`. `docs/TRANSCRIPTS.md` in the repository compares them.
    This writes `transcript.md` to read and `words.json`, which has the time of every word.
 2. **Agree the edit with the person** before cutting. Read the transcript and the markers. Propose the running order, what to cut and why, quoting the words. Ask about anything that changes what someone appears to say.
-3. **Write `edit.json`** in this folder.
-4. **Check it**: `node tools/studio.ts check edit.json`, then `look edit.json` for a picture of every segment.
-5. **Render a draft**: `node tools/studio.ts render edit.json --draft`. Let the person watch it, then change `edit.json` and repeat. Only changed segments are rendered again.
+3. **Write `<folder>/edit.json`**, as described below.
+4. **Check it**: `node tools/studio.ts check <folder>/edit.json`, then `node tools/studio.ts look <folder>/edit.json` for a picture of every segment.
+5. **Render a draft**: `node tools/studio.ts render <folder>/edit.json --draft`. Let the person watch it, then change `edit.json` and repeat. Only changed segments are rendered again.
 6. **Render the finished version** without `--draft`.
 
 ## edit.json
