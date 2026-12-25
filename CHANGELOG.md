@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org). What counts as the public interface is in [CONTEXT.md](CONTEXT.md).
 
-## 0.1.0, unreleased
+## 0.1.0
 
 First version.
 

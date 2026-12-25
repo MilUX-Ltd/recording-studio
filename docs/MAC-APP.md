@@ -6,11 +6,13 @@ You need a Mac with Apple silicon (M1 or later), macOS 13.3 or later, and Google
 
 ## Install
 
-1. Download the latest `.dmg` from the [releases page](https://github.com/MilUX-Ltd/recording-studio/releases).
+1. Go to the [latest version](https://github.com/MilUX-Ltd/recording-studio/releases/latest). Under **Assets**, download the file that ends in `.dmg`. You do not need the others.
 2. Open it and drag Recording Studio to Applications. If your Mac asks for an administrator's password that you do not have, use the Applications folder inside your home folder instead. Make one there if you need to. Updates then need no password either.
-3. Open Recording Studio. If macOS says it cannot check the app, that copy was not signed. Only carry on if you trust where it came from: open **System Settings**, then **Privacy & Security**, and select **Open Anyway**. If it says the app is damaged, delete it and download it again.
+3. Open Recording Studio. The first time, your Mac says that it came from the internet. Select **Open**.
 
-**If the releases page is empty,** there is no finished version yet. You can [build the app yourself](../documentation/building-the-mac-app.md), which needs some experience with code.
+If your Mac says that it cannot check the app, or that the app is damaged, delete it and download it again from the link above. Every version there is signed by MilUX Ltd and checked by Apple.
+
+You can also [build the app yourself](../documentation/building-the-mac-app.md), which needs some experience with code. Your Mac will warn you about a copy that is not signed. To open one you trust, go to **System Settings**, then **Privacy & Security**, and select **Open Anyway**.
 
 ## Your first recording
 
