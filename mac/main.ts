@@ -48,7 +48,7 @@ async function load() {
   }
   if (!secrets.setupCode) {
     secrets.setupCode = randomBytes(18).toString('base64url');
-    await save();
+    await save().catch((e) => { problem = `Your settings could not be saved: ${e instanceof Error ? e.message : String(e)}. The studio still works until you quit.`; });
   }
 }
 async function save() {
@@ -221,7 +221,7 @@ function openInChrome(url: string) {
     spawn('open', ['-a', 'Google Chrome', url]).on('exit', (code) => {
       if (code) void shell.openExternal(url);
       resolve();
-    });
+    }).on('error', () => resolve(shell.openExternal(url)));
   });
 }
 

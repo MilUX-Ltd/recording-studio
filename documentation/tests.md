@@ -23,7 +23,7 @@
 | What counts as a risk, and when it is raised and cleared | `test/risks.test.ts`, `e2e/studio.e2e.ts` |
 | Storage, relay and speech choices | `test/choices.test.ts` |
 | The server stops and returns during a recording | `e2e/restart.e2e.ts` |
-| The Mac app starts a working studio with only what is inside it, keeps settings and hides secrets | `mac/test/app.e2e.ts`, by hand, on Linux so far |
+| The Mac app starts a working studio with only what is inside it, keeps settings and hides secrets | `mac/test/app.e2e.ts`, on the packaged app each time GitHub builds it |
 | Three people record together and the result renders | `e2e/studio.e2e.ts` |
 | A guest who goes offline and then crashes loses no more than the last few seconds | `e2e/studio.e2e.ts` |
 | Screens are separate tracks; muted means silent | `e2e/studio.e2e.ts` |
