@@ -17,6 +17,8 @@ export interface VideoTrack {
 export interface Manifest {
   format: string; version: number; session: string; duration: number;
   participants: { id: string; name: string; role: string; stem: string | null }[];
+  /** The sound of what each person shared, if any. */
+  screenSound?: { id: string; participant: string; stem: string }[];
   video: VideoTrack[]; markers: { at: number; label: string }[];
 }
 export interface Segment { from: number; to: number; layout?: string; mute?: string[]; note?: string }
@@ -91,10 +93,11 @@ export function checkEdit(edit: Edit, m: Manifest): string[] {
   const problems: string[] = [];
   const ids = new Set(m.participants.map((p) => p.id));
   const known = [...ids].join(', ');
+  const sounds = new Set([...ids, ...(m.screenSound ?? []).map((s) => s.id)]);
   if (!edit.output) problems.push('"output" is missing.');
   if (edit.fps !== undefined && ![24, 25, 30, 50, 60].includes(edit.fps)) problems.push('"fps" must be 24, 25, 30, 50 or 60.');
   if (edit.size && (edit.size.length !== 2 || edit.size.some((n) => !Number.isInteger(n) || n < 2 || n % 2))) problems.push('"size" must be two even whole numbers.');
-  for (const id of Object.keys(edit.voices ?? {})) if (!ids.has(id)) problems.push(`"voices" names "${id}", who is not in this recording. People: ${known}.`);
+  for (const id of Object.keys(edit.voices ?? {})) if (!sounds.has(id)) problems.push(`"voices" names "${id}", which is not in this recording. Choose from: ${[...sounds].join(', ')}.`);
   if (!edit.segments?.length) problems.push('"segments" is empty.');
   (edit.segments ?? []).forEach((s, i) => {
     const at = `Segment ${i + 1}`;
@@ -107,7 +110,7 @@ export function checkEdit(edit: Edit, m: Manifest): string[] {
     } else if (kind === 'screen' && !m.video.some((v) => v.kind === 'screen' && v.participant === who)) {
       problems.push(`${at}: ${who} did not share a screen.`);
     }
-    for (const id of s.mute ?? []) if (!ids.has(id)) problems.push(`${at}: "mute" names "${id}", who is not in this recording.`);
+    for (const id of s.mute ?? []) if (!sounds.has(id)) problems.push(`${at}: "mute" names "${id}", which is not in this recording. Choose from: ${[...sounds].join(', ')}.`);
   });
   return problems;
 }
@@ -214,13 +217,16 @@ export async function render(file: string, opts: { draft?: boolean } = {}, say: 
     return path;
   };
 
-  const voices = m.participants.filter((p) => p.stem);
+  const voices = [
+    ...m.participants.flatMap((p) => (p.stem ? [{ id: p.id, stem: p.stem, filters: 'highpass=f=80' }] : [])),
+    ...(m.screenSound ?? []).map((s) => ({ ...s, filters: 'anull' })),
+  ];
   const stems = new Map<string, string>();
   for (const p of voices) {
     const v = edit.voices?.[p.id] ?? {};
-    const chain = [v.filters ?? 'highpass=f=80', ...(v.gain ? [`volume=${v.gain}dB`] : [])].filter(Boolean).join(',');
+    const chain = [v.filters ?? p.filters, ...(v.gain ? [`volume=${v.gain}dB`] : [])].filter(Boolean).join(',');
     stems.set(p.id, await cached(['voice', p.stem, chain, m.duration], '.wav', (out) =>
-      ffmpeg(['-i', join(pack, p.stem!), '-af', chain, '-ar', String(RATE), '-ac', '1', '-c:a', 'pcm_s24le', '-rf64', 'auto', out])));
+      ffmpeg(['-i', join(pack, p.stem), '-af', chain, '-ar', String(RATE), '-ac', '1', '-c:a', 'pcm_s24le', '-rf64', 'auto', out])));
   }
 
   const sounds: string[] = [];
@@ -323,22 +329,125 @@ export function turns(words: Word[]): Word[] {
 
 const stamp = (s: number) => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
-export async function transcribe(pack: string, model: string, language: string): Promise<string> {
+/** Timed words, straight from whichever program heard them. */
+type Heard = { from: number; to: number; text: string }[];
+
+async function hearHere(wav: string, model: string, language: string): Promise<Heard> {
+  const out = wav.replace(/\.wav$/, '');
+  // One word per entry, split on whole words.
+  await run('whisper-cli', ['-m', model, '-l', language, '-f', wav, '-ml', '1', '-sow', '-oj', '-of', out, '-np']);
+  const raw = JSON.parse(await readFile(`${out}.json`, 'utf8')) as { transcription: { offsets: { from: number; to: number }; text: string }[] };
+  return raw.transcription.map((w) => ({ from: w.offsets.from / 1000, to: w.offsets.to / 1000, text: w.text }));
+}
+
+const SPEECH_RATE = 16_000;
+const PIECE_SECONDS = 600;
+
+/** Where to divide a long recording for a speech server: the quietest tenth of a second near the end of each piece. */
+export function pieces(pcm: Float32Array, rate: number, seconds = PIECE_SECONDS): [number, number][] {
+  const out: [number, number][] = [];
+  const step = Math.round(rate / 10);
+  for (let from = 0; from < pcm.length;) {
+    let to = from + seconds * rate;
+    if (to >= pcm.length) to = pcm.length;
+    else {
+      let least = Infinity;
+      const end = to;
+      for (let at = Math.max(from + step, end - 30 * rate); at + step <= end; at += step) {
+        let sum = 0;
+        for (let i = at; i < at + step; i++) sum += pcm[i]! ** 2;
+        if (sum < least) {
+          least = sum;
+          to = at + (step >> 1);
+        }
+      }
+    }
+    out.push([from, to]);
+    from = to;
+  }
+  return out;
+}
+
+/** Servers differ: words may sit at the top or inside each segment, whole or in fragments. A fragment has no space before it. */
+export function serverWords(res: { words?: ServerWord[]; segments?: { words?: ServerWord[] }[] }): Heard {
+  const lists = res.words?.length ? [res.words] : (res.segments ?? []).map((s) => s.words ?? []);
+  const spaced = lists.some((l) => l.some((w) => /^\s/.test(w.word)));
+  return lists.flatMap((list) => {
+    const out: Heard = [];
+    for (const w of list) {
+      const last = out.at(-1);
+      if (spaced && last && !/^\s/.test(w.word)) {
+        last.text += w.word;
+        last.to = w.end;
+      } else out.push({ from: w.start, to: w.end, text: w.word });
+    }
+    return out;
+  });
+}
+interface ServerWord { word: string; start: number; end: number }
+
+/** Any server that speaks OpenAI's transcription format, such as whisper.cpp's own, on a machine with a faster graphics card. */
+async function hearThere(server: string, pcm: Float32Array, model: string | undefined, language: string, say: (m: string) => void): Promise<Heard> {
+  const url = /\/audio\/transcriptions$/.test(server) ? server : `${server.replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/audio/transcriptions`;
+  const parts = pieces(pcm, SPEECH_RATE);
+  const key = process.env.SPEECH_KEY;
+  const heard: Heard = [];
+  for (const [i, [from, to]] of parts.entries()) {
+    if (parts.length > 1) say(`  part ${i + 1} of ${parts.length}`);
+    const form = new FormData();
+    form.set('file', new Blob([wavOf(pcm.subarray(from, to), SPEECH_RATE)], { type: 'audio/wav' }), 'speech.wav');
+    form.set('model', model ?? 'whisper-1');
+    form.set('language', language);
+    form.set('response_format', 'verbose_json');
+    form.set('timestamp_granularities[]', 'word');
+    const res = await fetch(url, { method: 'POST', body: form, headers: key ? { authorization: `Bearer ${key}` } : {} }).catch((e: Error) => {
+      throw new Error(`The speech server at ${new URL(url).host} did not answer: ${(e.cause as Error | undefined)?.message ?? e.message}`);
+    });
+    if (!res.ok) throw new Error(`The speech server answered with an error (${res.status}): ${(await res.text()).slice(0, 300)}`);
+    const body = (await res.json()) as { text?: string };
+    const words = serverWords(body as Parameters<typeof serverWords>[0]);
+    if (!words.length && body.text?.trim()) throw new Error('The speech server sent text without the time of each word, which editing needs. Use a server or model that gives word timestamps.');
+    const offset = from / SPEECH_RATE;
+    heard.push(...words.map((w) => ({ from: w.from + offset, to: w.to + offset, text: w.text })));
+  }
+  return heard;
+}
+
+function wavOf(pcm: Float32Array, rate: number): Buffer<ArrayBuffer> {
+  const out = Buffer.alloc(44 + pcm.length * 2);
+  out.write('RIFF', 0);
+  out.writeUInt32LE(36 + pcm.length * 2, 4);
+  out.write('WAVEfmt ', 8);
+  out.writeUInt32LE(16, 16);
+  out.writeUInt16LE(1, 20);
+  out.writeUInt16LE(1, 22);
+  out.writeUInt32LE(rate, 24);
+  out.writeUInt32LE(rate * 2, 28);
+  out.writeUInt16LE(2, 32);
+  out.writeUInt16LE(16, 34);
+  out.write('data', 36);
+  out.writeUInt32LE(pcm.length * 2, 40);
+  for (let i = 0; i < pcm.length; i++) out.writeInt16LE(Math.max(-32_768, Math.min(32_767, Math.round(pcm[i]! * 32_767))), 44 + i * 2);
+  return out;
+}
+
+export async function transcribe(
+  pack: string, by: { model?: string; server?: string; language: string }, say: (m: string) => void = console.log,
+): Promise<string> {
   const m = await loadPack(pack);
   const work = join(pack, '.render');
   await mkdir(work, { recursive: true });
   const words: Word[] = [];
   for (const p of m.participants.filter((x) => x.stem)) {
-    console.log(`Listening to ${p.name}`);
+    say(`Listening to ${p.name}`);
     const wav = join(work, `${p.id}.16k.wav`);
-    await ffmpeg(['-i', join(pack, p.stem!), '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav]);
-    // One word per entry, split on whole words. Each stem holds one voice, so the speaker is always known.
-    await run('whisper-cli', ['-m', model, '-l', language, '-f', wav, '-ml', '1', '-sow', '-oj', '-of', join(work, p.id), '-np']);
-    const raw = JSON.parse(await readFile(join(work, `${p.id}.json`), 'utf8')) as { transcription: { offsets: { from: number; to: number }; text: string }[] };
-    const found = raw.transcription.map((w) => ({ who: p.id, from: w.offsets.from / 1000, to: w.offsets.to / 1000, text: w.text.trim() }))
-      .filter((w) => w.text && !/^[[(].*[\])]$/.test(w.text));
-    const pcm = await ffmpeg(['-i', wav, '-f', 'f32le', '-']);
-    words.push(...dropUnheard(found, new Float32Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + (pcm.length & ~3))), 16_000));
+    await ffmpeg(['-i', join(pack, p.stem!), '-ar', String(SPEECH_RATE), '-ac', '1', '-c:a', 'pcm_s16le', wav]);
+    const raw = await ffmpeg(['-i', wav, '-f', 'f32le', '-']);
+    const pcm = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + (raw.length & ~3)));
+    // Each stem holds one voice, so the speaker is always known.
+    const heard = by.server ? await hearThere(by.server, pcm, by.model, by.language, say) : await hearHere(wav, by.model!, by.language);
+    const found = heard.map((w) => ({ who: p.id, from: w.from, to: w.to, text: w.text.trim() })).filter((w) => w.text && !/^[[(].*[\])]$/.test(w.text));
+    words.push(...dropUnheard(found, pcm, SPEECH_RATE));
   }
   words.sort((a, b) => a.from - b.from);
   await writeFile(join(pack, 'words.json'), JSON.stringify(words, null, 0).replaceAll('},{', '},\n{') + '\n');
@@ -350,18 +459,33 @@ export async function transcribe(pack: string, model: string, language: string):
 
 // ---- command line ----
 
+/** What was typed wins over .env. Choosing one way in the command sets the other way's settings aside. */
+export function speechSettings(typed: { model?: string; server?: string; language?: string }, env: NodeJS.ProcessEnv) {
+  const chosen = typed.server || typed.model;
+  const server = typed.server || (chosen ? undefined : env.SPEECH_SERVER) || undefined;
+  const model = typed.model || (chosen ? undefined : env.SPEECH_MODEL) || undefined;
+  if (!server && !model) {
+    throw new Error('Choose how to transcribe. Set SPEECH_MODEL (a whisper.cpp model file) or SPEECH_SERVER (the address of a speech server) in .env, or use --model or --server. docs/EDITING.md explains both.');
+  }
+  return { server, model, language: typed.language || env.SPEECH_LANGUAGE || 'en' };
+}
+
 const HELP = `Usage: node tools/studio.ts <command>
 
   pull <link> [folder]            Download an edit pack. Run it again to resume.
-  transcribe <folder> --model <file> [--language en]
-                                  Write transcript.md and words.json, using whisper.cpp on this computer.
+  transcribe <folder>             Write transcript.md and words.json. Choose how in .env, or with
+                                  --model <file>                       whisper.cpp on this computer
+                                  --server <address> [--model <name>]  a speech server
+                                  --language <code>                    if it is not English
   check <edit.json>               Report mistakes in an edit.
   look <edit.json>                Make one picture that shows every segment.
   render <edit.json> [--draft]    Make the finished video, or sound only if the output is .m4a, .mp3 or .wav.`;
 
 async function main() {
+  const settings = new URL('../.env', import.meta.url);
+  if (existsSync(settings)) process.loadEnvFile(settings);
   const { positionals: [command, target, extra], values } = parseArgs({
-    allowPositionals: true, options: { draft: { type: 'boolean' }, model: { type: 'string' }, language: { type: 'string', default: 'en' } },
+    allowPositionals: true, options: { draft: { type: 'boolean' }, model: { type: 'string' }, server: { type: 'string' }, language: { type: 'string' } },
   });
   if (!command || !target) {
     console.log(HELP);
@@ -371,8 +495,9 @@ async function main() {
     const dir = await pull(target, extra ?? join('packs', new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')));
     console.log(`Saved to ${dir}\nNext: read ${join(dir, 'EDITING.md')}`);
   } else if (command === 'transcribe') {
-    if (!values.model) throw new Error('Give a whisper.cpp model with --model. docs/EDITING.md says where to get one.');
-    console.log(await transcribe(target, values.model, values.language));
+    const by = speechSettings(values, process.env);
+    console.log(by.server ? `Sending the voices to ${by.server}` : 'Transcribing on this computer');
+    console.log(await transcribe(target, by));
   } else if (command === 'check') {
     const { edit } = await loadEdit(target);
     console.log(`No problems. ${edit.segments.length} segments, ${stamp(edit.segments.reduce((n, s) => n + s.to - s.from, 0))} long.`);

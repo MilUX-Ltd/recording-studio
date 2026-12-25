@@ -4,8 +4,14 @@ export interface Config {
   publicUrl: string;
   port: number;
   host: string;
+  /** The database. Must be a disk in the machine: SQLite is not safe on a network share. */
   dataDir: string;
+  /** Recordings and edit packs. Can be anywhere, such as a NAS. */
+  recordingsDir: string;
+  /** The studio's own address, and this computer's direct one, for a host sitting at the server. */
+  origins: string[];
   trustProxy: boolean;
+  cloudflareTurn: { id: string; token: string; api: string } | null;
   turnSecret: string;
   turnUrls: string[];
   stunUrls: string[];
@@ -36,11 +42,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (turnUrls.length && turnSecret.length < 16) {
     throw new Error('TURN_SECRET must be at least 16 characters when TURN_URLS is set.');
   }
+  const cloudflare = [env.CLOUDFLARE_TURN_KEY_ID, env.CLOUDFLARE_TURN_TOKEN].filter(Boolean);
+  if (cloudflare.length === 1) throw new Error('Set both CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_TOKEN, or neither.');
+  const port = num(env, 'PORT', 3000);
+  const dataDir = resolve(env.DATA_DIR || './data');
   return {
     publicUrl: url.origin,
-    port: num(env, 'PORT', 3000),
+    origins: [url.origin, `http://localhost:${port}`],
+    port,
     host: env.HOST || '127.0.0.1',
-    dataDir: resolve(env.DATA_DIR || './data'),
+    dataDir,
+    recordingsDir: env.RECORDINGS_DIR ? resolve(env.RECORDINGS_DIR) : dataDir,
+    cloudflareTurn: cloudflare.length ? { id: cloudflare[0]!, token: cloudflare[1]!, api: env.CLOUDFLARE_TURN_API || 'https://rtc.live.cloudflare.com' } : null,
     trustProxy: env.TRUST_PROXY === 'true',
     turnSecret,
     turnUrls,

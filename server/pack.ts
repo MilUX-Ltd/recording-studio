@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { Db, MarkerRow, SessionRow, TakeRow, TrackRow } from './db.ts';
 import type { Storage } from './storage.ts';
 import { findLag, fitClock } from './sync.ts';
@@ -8,19 +10,29 @@ import { findLag, fitClock } from './sync.ts';
 const RATE = 48_000;
 const PROBE_RATE = 8_000;
 
-function run(cmd: string, args: string[]): Promise<Buffer> {
+function run(cmd: string, args: string[], input?: Readable): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     const out: Buffer[] = [];
     let err = '';
     child.stdout.on('data', (d: Buffer) => out.push(d));
     child.stderr.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-4000)));
     child.on('error', reject);
+    // A program that stops reading early reports why itself. A piece we cannot read is ours to report.
+    let unread: Error | undefined;
+    if (input) pipeline(input, child.stdin).catch((e: NodeJS.ErrnoException) => {
+      if (['EPIPE', 'ECONNRESET', 'ERR_STREAM_PREMATURE_CLOSE'].includes(e.code ?? '')) return;
+      unread = e;
+      child.kill();
+    });
+    else child.stdin.end();
     child.on('close', (code) =>
-      code === 0 ? resolve(Buffer.concat(out)) : reject(new Error(`${cmd} exited ${code}: ${err.trim().slice(-600)}`)));
+      unread ? reject(unread) : code === 0 ? resolve(Buffer.concat(out)) : reject(new Error(`${cmd} exited ${code}: ${err.trim().slice(-600)}`)));
   });
 }
 const ffmpeg = (...args: string[]) => run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args]);
+
+const ffmpegFrom = (input: Readable, ...args: string[]) => run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], input);
 
 export interface Probe {
   duration: number;
@@ -142,16 +154,15 @@ export class PackBuilder {
     const ext = track.kind === 'mic' ? 'wav' : extension(track.mime);
     // The track id keeps a rejoined guest's second recording from replacing the first.
     const file = `${sub}/${track.slug}-${track.kind}-${track.id.slice(0, 4)}.${ext}`;
-    const joined = `${parts}.joined`;
     const partial = join(pack, `${file}.partial.${ext}`);
     try {
       await mkdir(join(pack, sub), { recursive: true, mode: 0o700 });
-      await this.storage.joinParts(parts, track.total_chunks ?? 0, joined);
+      const whole = this.storage.joined(parts, track.total_chunks ?? 0);
       if (track.kind === 'mic') {
-        await ffmpeg('-f', 's24le', '-ar', String(track.sample_rate ?? RATE), '-ac', '1', '-i', joined, '-c:a', 'pcm_s24le', '-rf64', 'auto', partial);
+        await ffmpegFrom(whole, '-f', 's24le', '-ar', String(track.sample_rate ?? RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'pcm_s24le', '-rf64', 'auto', partial);
       } else {
         // Copying the streams keeps every pixel as recorded, and adds the index a browser leaves out.
-        await ffmpeg('-i', joined, '-map', '0', '-c', 'copy', ...(ext === 'mp4' ? ['-movflags', '+faststart'] : []), partial);
+        await ffmpegFrom(whole, '-i', 'pipe:0', '-map', '0', '-c', 'copy', ...(ext === 'mp4' ? ['-movflags', '+faststart'] : []), partial);
       }
       const info = await probe(partial);
       if (!(info.duration > 0)) throw new Error('The recording is empty.');
@@ -164,7 +175,6 @@ export class PackBuilder {
       this.db.run("UPDATE tracks SET status = 'failed', error = ? WHERE id = ?", String(e).slice(0, 500), track.id);
       await rm(partial, { force: true });
     }
-    await this.storage.remove(joined);
     this.onChange(take.session_id);
   }
 
@@ -185,21 +195,30 @@ export class PackBuilder {
     // One stem per person: silence where they were absent, rejoined recordings in their true place.
     const people = [...new Map(tracks.map((t) => [t.participant_id, t])).values()];
     const stems = new Map<string, string>();
-    for (const p of people) {
-      const mics = items.filter((i) => i.t.kind === 'mic' && i.t.participant_id === p.participant_id);
-      if (!mics.length) continue;
-      const stem = `synced/${p.slug}.wav`;
-      const graph = mics.map((m, i) => {
+    const screenStems = new Map<string, string>();
+    const whole = Math.ceil(length * RATE);
+    const makeStem = async (sources: typeof items, stem: string) => {
+      const graph = sources.map((m, i) => {
         const [from, to] = resampleRatio(m.clock.rate, RATE);
+        // A browser leaves gaps in a screen's sound while it is silent. Fill them, or what follows would come early.
+        const speed = m.t.kind === 'mic' ? `asetrate=${from},aresample=${to},asetrate=${RATE}`
+          : `aresample=${RATE}:async=1:first_pts=0,aformat=channel_layouts=mono`;
         const start = Math.round(m.offset * RATE);
         const place = start >= 0 ? `adelay=${start}S:all=1` : `atrim=start_sample=${-start},asetpts=PTS-STARTPTS`;
-        return `[${i}:a]asetrate=${from},aresample=${to},asetrate=${RATE},${place}[a${i}]`;
+        return `[${i}:a]${speed},${place}[a${i}]`;
       });
-      const whole = Math.ceil(length * RATE);
-      graph.push(`${mics.map((_, i) => `[a${i}]`).join('')}amix=inputs=${mics.length}:normalize=0,apad=whole_len=${whole},atrim=end_sample=${whole}[out]`);
-      await ffmpeg(...mics.flatMap((m) => ['-i', join(pack, m.t.file!)]), '-filter_complex', graph.join(';'), '-map', '[out]',
+      graph.push(`${sources.map((_, i) => `[a${i}]`).join('')}amix=inputs=${sources.length}:normalize=0,apad=whole_len=${whole},atrim=end_sample=${whole}[out]`);
+      await ffmpeg(...sources.flatMap((m) => ['-i', join(pack, m.t.file!)]), '-filter_complex', graph.join(';'), '-map', '[out]',
         '-c:a', 'pcm_s24le', '-rf64', 'auto', join(pack, stem));
-      stems.set(p.participant_id, stem);
+      return stem;
+    };
+    for (const p of people) {
+      const mine = items.filter((i) => i.t.participant_id === p.participant_id);
+      const mics = mine.filter((i) => i.t.kind === 'mic');
+      if (mics.length) stems.set(p.participant_id, await makeStem(mics, `synced/${p.slug}.wav`));
+      const shared = mine.filter((i) => i.t.kind === 'screen' && i.info.audio);
+      // The dot cannot appear in anyone's id, so this can never be mistaken for a person.
+      if (shared.length) screenStems.set(p.participant_id, await makeStem(shared, `synced/${p.slug}.screen.wav`));
     }
 
     const video = [];
@@ -214,8 +233,8 @@ export class PackBuilder {
       });
     }
 
-    if (stems.size) {
-      const files = [...stems.values()];
+    const files = [...stems.values(), ...screenStems.values()];
+    if (files.length) {
       await ffmpeg(...files.flatMap((f) => ['-i', join(pack, f)]), '-filter_complex',
         `amix=inputs=${files.length}:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=${RATE}`, '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart',
         join(pack, 'synced/mix.m4a'));
@@ -231,7 +250,9 @@ export class PackBuilder {
           measuredRate: Math.round(i.clock.rate * 1000) / 1000, browserProcessing: Boolean(i.t.processed_audio),
         })),
       })),
-      video, mix: stems.size ? 'synced/mix.m4a' : null,
+      screenSound: people.flatMap((p) => screenStems.has(p.participant_id)
+        ? [{ id: `${p.slug}.screen`, participant: p.slug, stem: screenStems.get(p.participant_id)! }] : []),
+      video, mix: files.length ? 'synced/mix.m4a' : null,
       markers: this.db.all<MarkerRow>('SELECT * FROM markers WHERE take_id = ? ORDER BY at', take.id)
         .map((m) => ({ at: round((m.at - take.started_at) / 1000), label: m.label })),
     };

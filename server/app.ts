@@ -9,6 +9,7 @@ import {
   RateLimit, checkPassword, hashPassword, hashToken, newId, newToken, safeEqual, signPack, verifyPack,
 } from './auth.ts';
 import type { Config } from './config.ts';
+import { Ice } from './ice.ts';
 import { Db, type HostRow, type MarkerRow, type ParticipantRow, type SessionRow, type TakeRow, type TrackRow } from './db.ts';
 import { PackBuilder, type Probe } from './pack.ts';
 import { Storage, sha256 } from './storage.ts';
@@ -38,21 +39,29 @@ const body = (properties: Record<string, unknown>, required = Object.keys(proper
   ({ body: { type: 'object', additionalProperties: false, properties, required } });
 const TRACK_ID = '^[a-zA-Z0-9]{8,40}$';
 
+/** Believe only the proxy that is talking to us. Anything further back in X-Forwarded-For was typed by whoever sent the request. */
+const nearestProxyOnly = (_address: string, hop: number) => hop === 0;
+
 export async function buildApp(config: Config, opts: { webDir?: string; log?: (msg: string) => void } = {}) {
   const log = opts.log ?? ((m: string) => console.error(m));
   const db = new Db(config.dataDir);
-  const storage = new Storage(config.dataDir);
+  // Moving the recordings means moving the folder with its mark, so only a studio with nothing recorded may start a fresh one.
+  const storage = new Storage(config.recordingsDir, db.secret('recordings_mark', newId));
+  const atHand = await storage.open(!db.get('SELECT 1 FROM tracks LIMIT 1'));
+  if (!atHand) log(`The recordings are not in ${config.recordingsDir}. Connect the disk or network share that holds them. Nothing can be recorded or uploaded until then.`);
   const packSecret = db.secret('pack_secret', newToken);
   const setupToken = config.setupToken || newToken();
   // Request logging stays off: guest and pack links carry their token in the path.
-  const app = Fastify({ logger: false, bodyLimit: 64 * 1024, trustProxy: config.trustProxy, forceCloseConnections: true });
+  const app = Fastify({ logger: false, bodyLimit: 64 * 1024, trustProxy: config.trustProxy ? nearestProxyOnly : false, forceCloseConnections: true });
   await app.register(cookie);
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_CHUNK }, (_req, b, done) => done(null, b));
 
-  const canRecord = async () =>
-    (await storage.freeBytes()) < config.minFreeBytes ? 'The server is nearly out of disk space. Delete old recordings before you record.' : null;
+  const NOT_AT_HAND = 'The place where recordings are kept is not connected. Check the disk or network share, then try again.';
+  const canRecord = async () => !(await storage.check()) ? NOT_AT_HAND
+    : (await storage.freeBytes()) < config.minFreeBytes ? 'The server is nearly out of disk space. Delete old recordings before you record.' : null;
   const packs = new PackBuilder(db, storage, (id) => studio.changed(id), log);
-  const studio = new Studio(app.server, db, config, { onStop: (id) => packs.schedule(id), canRecord });
+  const ice = new Ice(config, log);
+  const studio = new Studio(app.server, db, config, { onStop: (id) => packs.schedule(id), canRecord, ice: (id) => ice.for(id) });
 
   const wsUrl = config.publicUrl.replace(/^http/, 'ws');
   const csp = [
@@ -88,7 +97,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   };
   const requireHost = (req: FastifyRequest): HostRow => {
     // The cookie is SameSite=Strict; checking Origin as well stops a sibling subdomain from acting for the host.
-    if (req.method !== 'GET' && req.headers.origin !== config.publicUrl) fail(403, 'This request did not come from the studio.');
+    if (req.method !== 'GET' && !config.origins.includes(req.headers.origin ?? '')) fail(403, 'This request did not come from the studio.');
     return hostOf(req) ?? fail(401, 'Sign in first.');
   };
   const ownSession = (req: FastifyRequest, id: string) =>
@@ -104,12 +113,12 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   const ownTrack = (who: ParticipantRow, id: string) =>
     db.get<TrackRow>('SELECT * FROM tracks WHERE id = ? AND participant_id = ?', id, who.id) ?? fail(404, 'That track does not exist.');
 
-  const signIn = (reply: FastifyReply, hostId: string) => {
+  const signIn = (req: FastifyRequest, reply: FastifyReply, hostId: string) => {
     const token = newToken();
     db.run('DELETE FROM logins WHERE expires_at < ?', Date.now());
     db.run('INSERT INTO logins (token_hash, host_id, expires_at) VALUES (?, ?, ?)', hashToken(token), hostId, Date.now() + LOGIN_DAYS * DAY);
     reply.setCookie(COOKIE, token, {
-      path: '/', httpOnly: true, sameSite: 'strict', secure: config.publicUrl.startsWith('https:'), maxAge: LOGIN_DAYS * 86_400,
+      path: '/', httpOnly: true, sameSite: 'strict', secure: Boolean(req.headers.origin?.startsWith('https:')), maxAge: LOGIN_DAYS * 86_400,
     });
   };
   const needsSetup = () => !db.get('SELECT 1 FROM hosts LIMIT 1');
@@ -133,7 +142,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
         if (!needsSetup()) fail(409, 'This studio is already set up. Sign in instead.');
         db.run('INSERT INTO hosts VALUES (?, ?, ?, ?, ?)', id, req.body.name.trim() || 'Host', req.body.email.trim(), hash, Date.now());
       });
-      signIn(reply, id);
+      signIn(req, reply, id);
       return { ok: true };
     });
 
@@ -144,7 +153,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     // Do the same work for an unknown address, so timing does not reveal who has an account.
     const ok = await checkPassword(req.body.password, host?.password_hash ?? decoy);
     if (!host || !ok) return fail(401, 'That email and password do not match.');
-    signIn(reply, host.id);
+    signIn(req, reply, host.id);
     return { ok: true };
   });
   app.post('/api/logout', async (req, reply) => {
@@ -161,7 +170,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
   app.get('/api/sessions', async (req) => {
     const host = requireHost(req);
     return {
-      freeBytes: await storage.freeBytes(),
+      freeBytes: (await storage.check()) ? await storage.freeBytes() : null,
       sessions: db.all(
         `SELECT s.id, s.title, s.created_at AS createdAt, (SELECT COUNT(*) FROM takes WHERE session_id = s.id) AS takes,
            (SELECT GROUP_CONCAT(DISTINCT p.name) FROM participants p JOIN tracks t ON t.participant_id = p.id WHERE p.session_id = s.id AND p.role = 'guest') AS guests
@@ -306,6 +315,8 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     if (track.status !== 'receiving') fail(409, 'This track is already complete.');
     if (usedBytes(track.id) + req.body.length > config.maxTrackBytes) fail(413, 'This track is larger than the server allows.');
     // Recording stops being possible well before the disk is full; uploads may use the last of the margin.
+    // Not a final answer, so the browser keeps its copy and tries again.
+    if (!(await storage.check())) fail(503, NOT_AT_HAND);
     if ((await storage.freeBytes()) < Math.min(config.minFreeBytes, 1e9) + req.body.length) fail(507, 'The server is out of disk space.');
     const take = db.get<TakeRow>('SELECT * FROM takes WHERE id = ?', track.take_id)!;
     await storage.writePart(storage.partsDir(take.session_id, take.id, track.id), seq, req.body);
@@ -368,7 +379,8 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
     const take = ownTake(req, req.params.id);
     if (take.pack_status !== 'ready') fail(409, 'The recording is not ready yet.');
     const expiresAt = Date.now() + PACK_LINK_DAYS * DAY;
-    return { url: `${config.publicUrl}/pack/${signPack(packSecret, take.id, expiresAt)}`, expiresAt };
+    // A host at the server itself should not send the download out to the internet and back.
+    return { url: `${req.headers.origin}/pack/${signPack(packSecret, take.id, expiresAt)}`, expiresAt };
   });
 
   async function packFiles(dir: string) {
@@ -416,7 +428,7 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
 
   const webDir = opts.webDir ?? join(import.meta.dirname, '../web/dist');
   const built = existsSync(join(webDir, 'index.html'));
-  await app.register(fastifyStatic, { root: built ? webDir : config.dataDir, serve: built, wildcard: true, index: false });
+  await app.register(fastifyStatic, { root: built ? webDir : import.meta.dirname, serve: built, wildcard: true, index: false });
   app.get('/', async (_req, reply) => built ? reply.sendFile('index.html') : fail(503, 'The web app is not built. Run: npm run build'));
   app.setNotFoundHandler((req, reply) => {
     if (built && req.method === 'GET' && !/^\/(api|pack|assets)\//.test(req.url)) return reply.sendFile('index.html');
@@ -425,9 +437,20 @@ export async function buildApp(config: Config, opts: { webDir?: string; log?: (m
 
   app.addHook('onClose', async () => {
     studio.close();
+    ice.close();
     await packs.idle();
     db.close();
   });
-  packs.resume();
+  if (atHand) packs.resume();
+  else {
+    const returned = setInterval(() => void storage.check().then((ok) => {
+      if (!ok) return;
+      clearInterval(returned);
+      log('The recordings are back.');
+      packs.resume();
+    }), 15_000);
+    returned.unref();
+    app.addHook('onClose', async () => clearInterval(returned));
+  }
   return { app, db, packs, setupToken: needsSetup() ? setupToken : null };
 }

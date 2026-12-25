@@ -202,10 +202,10 @@ export function StudioRoom(props: { token: string; name: string; local: Local; i
     );
   };
   const screens = [
-    ...(client.screen ? [{ id: 'self', name: 'Your screen', stream: client.screen }] : []),
+    ...(client.screen ? [{ id: 'self', name: 'Your screen', stream: client.screen, own: true }] : []),
     ...s.peers.flatMap((p) => {
       const stream = client.links.get(p.id)?.screen;
-      return stream ? [{ id: p.id, name: `${p.name}’s screen`, stream }] : [];
+      return stream ? [{ id: p.id, name: `${p.name}’s screen`, stream, own: false }] : [];
     }),
   ];
   const waiting = s.peers.filter((p) => p.pendingBytes > 0);
@@ -218,8 +218,9 @@ export function StudioRoom(props: { token: string; name: string; local: Local; i
       </header>
       {s.phase === 'reconnecting' && <p class="notice" role="status">The connection dropped. {s.recording && 'You are still being recorded. '}Reconnecting.</p>}
       {s.error && <div class="notice" role="alert"><p>{s.error}</p><button type="button" class="quiet" onClick={client.clearError}>Dismiss</button></div>}
-      <div class={`grid n${Math.min(6, 1 + s.peers.length + screens.length)}`}>
-        {screens.map((v) => <div class="tile" key={`screen-${v.id}`}><Video stream={v.stream} muted fit label={v.name} /><p class="caption"><span>{v.name}</span></p></div>)}
+      <div class={screens.length ? `grid sharing s${screens.length}` : `grid n${Math.min(6, 1 + s.peers.length)}`}
+        style={screens.length ? `--rows: ${Math.max(3, 1 + s.peers.length)}` : ''}>
+        {screens.map((v) => <div class="tile shared" key={`screen-${v.id}`}><Video stream={v.stream} muted={v.own} fit label={v.name} /><p class="caption"><span>{v.name}</span></p></div>)}
         <div class="tile">
           <Video stream={props.local.stream} muted mirror label="Your camera" />
           <p class="caption"><span>You{s.muted && ' (muted)'}</span><span class="mono">{quality(props.local.camera)}</span></p>

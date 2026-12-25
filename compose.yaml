@@ -1,5 +1,5 @@
 # Everything on one server:        docker compose up -d
-# Recordings kept somewhere else:  see "Keep recordings at home" in docs/HOSTING.md
+# Other ways to run it:           docs/HOSTING.md
 services:
   app:
     build: .
@@ -7,13 +7,18 @@ services:
     environment:
       PUBLIC_URL: https://${DOMAIN:?Set DOMAIN in .env}
       TRUST_PROXY: "true"
-      TURN_SECRET: ${TURN_SECRET:?Set TURN_SECRET in .env}
-      TURN_URLS: turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
-      STUN_URLS: stun:${DOMAIN}:3478
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_URLS: ${TURN_URLS-turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp}
+      STUN_URLS: ${STUN_URLS-stun:${DOMAIN}:3478}
+      CLOUDFLARE_TURN_KEY_ID: ${CLOUDFLARE_TURN_KEY_ID:-}
+      CLOUDFLARE_TURN_TOKEN: ${CLOUDFLARE_TURN_TOKEN:-}
+      RECORDINGS_DIR: /recordings
       MAX_PARTICIPANTS: ${MAX_PARTICIPANTS:-6}
       MIN_FREE_GB: ${MIN_FREE_GB:-5}
     volumes:
-      - ${RECORDINGS:-recordings}:/data
+      # The database stays on this machine's own disk. Recordings can go anywhere.
+      - data:/data
+      - ${RECORDINGS:-recordings}:/recordings
     ports:
       - ${APP_BIND:-127.0.0.1}:3000:3000
     cap_drop: [ALL]
@@ -43,6 +48,16 @@ services:
     volumes:
       - ./deploy/turn.sh:/turn.sh:ro
 
+  # Instead of caddy and turn, on a machine with no public address. See "At home, without a cloud server" in docs/HOSTING.md.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+
 volumes:
+  data:
   recordings:
   caddy:

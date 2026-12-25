@@ -1,7 +1,8 @@
 import type { Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { hashToken, newId, turnCredentials } from './auth.ts';
+import { hashToken, newId } from './auth.ts';
 import type { Config } from './config.ts';
+import type { IceServer } from './ice.ts';
 import type { Db, ParticipantRow, SessionRow, TakeRow } from './db.ts';
 
 const COUNTDOWN_MS = 3500;
@@ -23,7 +24,7 @@ export class Studio {
   private readonly timer: NodeJS.Timeout;
   private readonly db: Db;
   private readonly config: Config;
-  private readonly hooks: { onStop: (takeId: string) => void; canRecord: () => Promise<string | null> };
+  private readonly hooks: { onStop: (takeId: string) => void; canRecord: () => Promise<string | null>; ice: (participantId: string) => IceServer[] };
 
   constructor(server: Server, db: Db, config: Config, hooks: Studio['hooks']) {
     this.db = db;
@@ -31,7 +32,7 @@ export class Studio {
     this.hooks = hooks;
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
     server.on('upgrade', (req, socket, head) => {
-      if (new URL(req.url ?? '/', 'http://x').pathname !== '/ws' || req.headers.origin !== config.publicUrl) {
+      if (new URL(req.url ?? '/', 'http://x').pathname !== '/ws' || !config.origins.includes(req.headers.origin ?? '')) {
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         return;
       }
@@ -115,13 +116,9 @@ export class Studio {
     old?.ws.close(4009, 'opened elsewhere');
     const session = this.db.get<SessionRow>('SELECT * FROM sessions WHERE id = ?', who.session_id)!;
     const take = this.currentTake(who.session_id);
-    const { stunUrls, turnUrls, turnSecret } = this.config;
     send(ws, {
       t: 'welcome', id: who.id, role: who.role, title: session.title, take: take ? { id: take.id, startsAt: take.started_at } : null,
-      ice: [
-        ...(stunUrls.length ? [{ urls: stunUrls }] : []),
-        ...(turnUrls.length ? [{ urls: turnUrls, ...turnCredentials(turnSecret, who.id) }] : []),
-      ],
+      ice: this.hooks.ice(who.id),
       peers: [...room.values()].filter((c) => c !== conn).map(describe),
     });
     this.broadcast(who.session_id, { t: 'peer', peer: describe(conn), joined: true }, conn);

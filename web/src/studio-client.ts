@@ -267,8 +267,15 @@ export class StudioClient {
   shareScreen = async () => {
     if (this.screen) return this.stopScreen();
     try {
-      this.screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: false });
-    } catch {
+      this.screen = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30 } },
+        // The sound of a shared tab, untouched. Never the whole computer's: that would record the other voices twice.
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        systemAudio: 'exclude', selfBrowserSurface: 'exclude', surfaceSwitching: 'include',
+      } as DisplayMediaStreamOptions);
+    } catch (e) {
+      // Closing the browser's chooser is not a fault.
+      if (!(e instanceof DOMException) || e.name !== 'NotAllowedError') this.fail(`Your screen could not be shared: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
     this.screen.getVideoTracks()[0]!.onended = () => this.stopScreen();

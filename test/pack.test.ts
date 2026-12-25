@@ -143,3 +143,21 @@ test('deleting a session deletes its files', async () => {
   await s.call('DELETE', `/api/sessions/${id}`);
   assert.ok(!existsSync(dir));
 });
+
+test('the sound of a shared screen gets its own track in the right place, gaps and all', async () => {
+  const t0 = Date.now() - 60_000;
+  const { id, takeId, guest } = await sessionWithTake(t0, 10);
+  const token = await guest('Sharer');
+  await upload(s, token, 'sharemic01', { takeId, kind: 'mic', mime: 'audio/pcm', startedAt: t0, sampleRate: 48_000 }, pcm('0', 9), 900_000);
+  // Shared 2 s in. The tab is silent, and sends nothing, between 1 s and 4 s, then clicks at 4.5 s: 6.5 s into the take.
+  const screen = media(['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=10:d=6', '-f', 'lavfi', '-i', `aevalsrc='${clicks([4.5])}':s=48000:d=6`,
+    '-af', "aselect='lt(t,1)+gte(t,4)'", '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-c:a', 'libopus'], 'webm');
+  await upload(s, token, 'sharescr01', { takeId, kind: 'screen', mime: 'video/webm;codecs=vp9,opus', startedAt: t0 + 2000, width: 320, height: 180, fps: 10 }, screen, 100_000);
+  await s.packs.idle();
+  const dir = join(s.dir, 'sessions', id, takeId, 'pack');
+  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+  assert.deepEqual(manifest.screenSound, [{ id: 'sharer.screen', participant: 'sharer', stem: 'synced/sharer.screen.wav' }]);
+  assert.equal(firstSound(join(dir, 'synced/sharer.wav')), -1);
+  const heard = firstSound(join(dir, 'synced/sharer.screen.wav'));
+  assert.ok(Math.abs(heard - 6.5) < 0.03, `heard at ${heard}`);
+});

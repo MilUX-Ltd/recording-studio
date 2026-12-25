@@ -110,6 +110,13 @@ main.studio { max-width: none; height: 100dvh; min-height: 480px; padding: 16px 
 .grid.n2, .grid.n3, .grid.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid.n5, .grid.n6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid.n3 .tile:first-child { grid-column: span 2; }
+/* A shared screen is there to be read, so it takes the room and the cameras line up beside it. */
+.grid.sharing { grid-template-columns: minmax(0, 4fr) minmax(0, 1fr); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); grid-auto-flow: column; }
+.grid.sharing .tile { grid-column: 2; }
+.grid.sharing .tile.shared { grid-column: 1; grid-row: 1 / -1; }
+.grid.sharing:not(.s1) { grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr); }
+.grid.sharing:not(.s1) .tile { grid-column: 3; }
+.grid.sharing:not(.s1) .tile.shared { grid-column: auto; grid-row: auto / span 2; }
 .studio footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding-top: 16px; }
 .mark { display: flex; gap: 8px; }
 .gap { flex: 1; }
@@ -119,7 +126,8 @@ main.studio { max-width: none; height: 100dvh; min-height: 480px; padding: 16px 
   main.studio { height: auto; min-height: 100dvh; }
   .grid.n3 .tile:first-child { grid-column: auto; }
   .grid .tile { aspect-ratio: 16 / 9; }
-  .green-grid, .grid.n2, .grid.n3, .grid.n4, .grid.n5, .grid.n6 { grid-template-columns: minmax(0, 1fr); }
+  .green-grid, .grid.n2, .grid.n3, .grid.n4, .grid.n5, .grid.n6, .grid.sharing, .grid.sharing:not(.s1) { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-flow: row; }
+  .grid.sharing .tile, .grid.sharing .tile.shared, .grid.sharing:not(.s1) .tile, .grid.sharing:not(.s1) .tile.shared { grid-column: auto; grid-row: auto; }
   .row { flex-direction: column; align-items: stretch; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

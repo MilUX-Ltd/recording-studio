@@ -14,9 +14,9 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY server ./server
 COPY docs/EDITING.md ./docs/EDITING.md
 COPY --from=web /app/web/dist ./web/dist
-RUN mkdir /data && chown node:node /data
+RUN mkdir /data /recordings && chown node:node /data /recordings
 USER node
-VOLUME /data
+VOLUME ["/data", "/recordings"]
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s CMD ["node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 CMD ["node", "server/main.ts"]

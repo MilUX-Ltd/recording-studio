@@ -73,7 +73,7 @@ function Login({ onDone }: { onDone: () => void }) {
 }
 
 function Sessions() {
-  const { data, error } = useLoad<{ freeBytes: number; sessions: { id: string; title: string; createdAt: number; takes: number; guests: string | null }[] }>('/api/sessions');
+  const { data, error } = useLoad<{ freeBytes: number | null; sessions: { id: string; title: string; createdAt: number; takes: number; guests: string | null }[] }>('/api/sessions');
   const create = useAction();
   return (
     <main>
@@ -97,7 +97,8 @@ function Sessions() {
           ))}
         </ul>
       ) : <p>Nothing here yet. Create a session, send your guest the link, and record.</p>)}
-      {data && <p class="muted">{size(data.freeBytes)} free on the server. One person in 4K needs about 13 GB an hour, or 6 GB in 1080p.</p>}
+      {data?.freeBytes === null && <p class="notice" role="alert">The place where recordings are kept is not connected. Check the disk or network share.</p>}
+      {data?.freeBytes != null && <p class="muted">{size(data.freeBytes)} free for recordings. One person in 4K needs about 13 GB an hour, or 6 GB in 1080p.</p>}
     </main>
   );
 }

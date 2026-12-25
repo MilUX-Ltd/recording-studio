@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { type Manifest, type Word, arrange, checkEdit, dropUnheard, fileTime, look, pull, render, turns } from '../tools/studio.ts';
+import { type Manifest, type Word, arrange, checkEdit, dropUnheard, fileTime, look, pieces, pull, render, serverWords, transcribe, turns } from '../tools/studio.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'studio-tools-'));
 const ff = (...args: string[]) => execFileSync('ffmpeg', ['-loglevel', 'error', '-nostdin', '-y', ...args], { cwd: dir });
@@ -117,4 +117,67 @@ test('pull resumes a broken download and refuses to write outside its folder', a
   files = [{ path: '../../evil', bytes: 10 }];
   await assert.rejects(pull(link, into, () => {}), /unsafe/);
   server.close();
+});
+
+test('a speech server is given each voice in pieces and its words come back in the right place', async () => {
+  const asked: { url: string; auth: string | undefined; bytes: number; fields: string }[] = [];
+  let answer: object = {};
+  const server = createServer((req, res) => {
+    const got: Buffer[] = [];
+    req.on('data', (d: Buffer) => got.push(d));
+    req.on('end', () => {
+      const body = Buffer.concat(got);
+      asked.push({ url: req.url!, auth: req.headers.authorization, bytes: body.length, fields: body.toString('latin1').replace(/RIFF[^]*?(?=\r\n--)/, '') });
+      res.setHeader('content-type', 'application/json').end(JSON.stringify(answer));
+    });
+  }).listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  // Ann's sound is from 4 s to 10 s and Bob is silent, so words "heard" outside that are inventions.
+  answer = { text: 'Fantastic news.', segments: [{ words: [{ word: ' fant', start: 5, end: 5.2 }, { word: 'astic', start: 5.2, end: 5.6 }, { word: ' news', start: 5.7, end: 6 }, { word: '.', start: 6, end: 6 }, { word: ' Bye', start: 1, end: 1.5 }] }] };
+  const text = readFileSync(await transcribe(dir, { server: `${at}/v1/`, model: 'large', language: 'en' }, () => {}), 'utf8');
+  assert.match(text, /\*\*Ann\*\* `00:00:05.0 to 00:00:06.0` \(5\.00\)\nfantastic news\./);
+  assert.doesNotMatch(text, /Bye|Bob/);
+  assert.equal(asked.length, 2);
+  assert.equal(asked[0]!.url, '/v1/audio/transcriptions');
+  assert.ok(asked[0]!.bytes > 320_000, 'ten seconds of 16 kHz sound');
+  for (const want of ['verbose_json', 'timestamp_granularities[]', 'large']) assert.ok(asked[0]!.fields.includes(want), want);
+  answer = { text: 'No times here' };
+  await assert.rejects(transcribe(dir, { server: at, language: 'en' }, () => {}), /without the time of each word/);
+  server.close();
+  await assert.rejects(transcribe(dir, { server: at, language: 'en' }, () => {}), /did not answer/);
+});
+
+test('long speech is divided where it is quiet, and nothing is skipped', () => {
+  const rate = 1000;
+  const pcm = Float32Array.from({ length: 95 * rate }, (_, i) => (Math.abs(i - 35 * rate) < 300 ? 0 : Math.sin(i)));
+  const cut = pieces(pcm, rate, 40);
+  assert.ok(Math.abs(cut[0]![1] - 35 * rate) < 300, `cut at ${cut[0]![1]}`);
+  assert.equal(cut[0]![0], 0);
+  assert.equal(cut.at(-1)![1], pcm.length);
+  cut.slice(1).forEach(([from], i) => assert.equal(from, cut[i]![1]));
+  // Whole words without spaces, as some servers send them, stay whole.
+  assert.deepEqual(serverWords({ words: [{ word: 'Hello', start: 0, end: 1 }, { word: 'there', start: 1, end: 2 }] }).map((w) => w.text), ['Hello', 'there']);
+});
+
+test('a shared window that changes size keeps its timing, and its sound can be muted', async () => {
+  // Chrome keeps recording through a resize, so one file holds two picture sizes. It turns white 1 s after the change, at 3 s.
+  const part = (size: string, lum: string, name: string) => ff('-f', 'lavfi', '-i', `color=black:s=${size}:r=30:d=2,geq=lum='${lum}':cb=128:cr=128`, '-c:v', 'libx264', '-bf', '0', '-f', 'h264', name);
+  part('320x180', '60', 'a.h264');
+  part('180x240', 'if(gte(T,1),235,60)', 'b.h264');
+  writeFileSync(join(dir, 'ab.h264'), Buffer.concat([readFileSync(join(dir, 'a.h264')), readFileSync(join(dir, 'b.h264'))]));
+  ff('-r', '30', '-i', 'ab.h264', '-c', 'copy', 'video/screen.mp4');
+  const shared = join(dir, 'shared');
+  mkdirSync(shared);
+  writeFileSync(join(shared, 'manifest.json'), JSON.stringify({ ...manifest, duration: 4, participants: [{ id: 'bob', name: 'Bob', role: 'guest', stem: '../synced/bob.wav' }],
+    screenSound: [{ id: 'bob.screen', participant: 'bob', stem: '../synced/ann.wav' }],
+    video: [{ kind: 'screen', file: '../video/screen.mp4', participant: 'bob', offset: 0, endOffset: 0, duration: 4 }] }));
+  const file = join(shared, 'edit.json');
+  const edit = (mute: string[]) => writeFileSync(file, JSON.stringify({ output: 'out.mp4', size: [320, 180], segments: [{ from: 1, to: 4, layout: 'screen:bob', mute }] }));
+  edit(['bob.screen']);
+  const luma = ff2(await render(file, {}, () => {}), ['-vf', 'crop=20:20:150:80,scale=1:1,format=gray', '-f', 'rawvideo']);
+  assert.equal(luma.length, 90);
+  assert.ok(Math.abs(luma.findIndex((v) => v > 180) / 30 - 2) < 0.07, `white at ${luma.findIndex((v) => v > 180) / 30}`);
+  edit(['nobody.screen']);
+  await assert.rejects(render(file, {}, () => {}), /Choose from: bob, bob\.screen/);
 });

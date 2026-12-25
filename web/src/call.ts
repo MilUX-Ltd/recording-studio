@@ -9,7 +9,7 @@ export class PeerLink {
   private ignoring = false;
   private screenId: string | null = null;
   private readonly streams = new Map<string, MediaStream>();
-  private screenSender: RTCRtpSender | null = null;
+  private screenSenders: RTCRtpSender[] = [];
   camera: MediaStream | null = null;
   screen: MediaStream | null = null;
   state: RTCPeerConnectionState = 'new';
@@ -64,7 +64,7 @@ export class PeerLink {
   }
 
   setCamera(local: MediaStream) {
-    const senders = this.pc.getSenders().filter((s) => s !== this.screenSender);
+    const senders = this.pc.getSenders().filter((s) => !this.screenSenders.includes(s));
     for (const track of local.getTracks()) {
       const existing = senders.find((s) => s.track?.kind === track.kind);
       if (existing) void existing.replaceTrack(track).then(() => this.limit(existing));
@@ -73,13 +73,9 @@ export class PeerLink {
   }
 
   setScreen(stream: MediaStream | null) {
-    if (this.screenSender) {
-      this.pc.removeTrack(this.screenSender);
-      this.screenSender = null;
-    }
+    for (const sender of this.screenSenders) this.pc.removeTrack(sender);
     this.send({ screen: stream?.id ?? null });
-    const track = stream?.getVideoTracks()[0];
-    if (stream && track) this.screenSender = this.pc.addTrack(track, stream);
+    this.screenSenders = stream ? stream.getTracks().map((track) => this.pc.addTrack(track, stream)) : [];
   }
 
   /** The call takes a small copy, leaving the connection free to upload the full-size one. */
@@ -109,7 +105,7 @@ export class PeerLink {
         await pc.setLocalDescription();
         this.send({ description: pc.localDescription! });
       }
-      for (const sender of pc.getSenders()) if (sender !== this.screenSender) void this.limit(sender);
+      for (const sender of pc.getSenders()) if (!this.screenSenders.includes(sender)) void this.limit(sender);
     } else if (s.candidate) {
       try {
         await pc.addIceCandidate(s.candidate);

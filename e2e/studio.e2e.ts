@@ -175,8 +175,32 @@ test('a shared screen is recorded as its own track, and a muted guest stays sile
   await expect(page.getByText('Gus (muted)')).toBeVisible();
   await page.getByRole('button', { name: 'Start recording' }).click();
   await expect(page.locator('.rec')).toBeVisible();
+  // A test machine has no real screen sound to capture, so draw and play something instead.
+  await page.evaluate(() => {
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 });
+      const pen = canvas.getContext('2d')!;
+      setInterval(() => {
+        pen.fillStyle = `hsl(${Date.now() % 360} 80% 40%)`;
+        pen.fillRect(0, 0, canvas.width, canvas.height);
+      }, 50);
+      const audio = new AudioContext();
+      const tone = audio.createOscillator();
+      const out = audio.createMediaStreamDestination();
+      tone.connect(out);
+      tone.start();
+      const stream = canvas.captureStream(20);
+      stream.addTrack(out.stream.getAudioTracks()[0]!);
+      return stream;
+    };
+  });
   await page.getByRole('button', { name: 'Share screen' }).click();
   await expect(gus.getByText('Holly Host’s screen')).toBeVisible();
+  // The guest sees it move and hears it.
+  await expect.poll(() => gus.evaluate(() => {
+    const v = document.querySelector<HTMLVideoElement>('video[aria-label="Holly Host’s screen"]')!;
+    return v.videoWidth > 0 && !v.muted && (v.srcObject as MediaStream).getAudioTracks().length;
+  })).toBe(1);
   await page.waitForTimeout(5000);
   await page.getByRole('button', { name: 'Stop sharing' }).click();
   await expect(gus.getByText('Holly Host’s screen')).toBeHidden();
@@ -190,6 +214,7 @@ test('a shared screen is recorded as its own track, and a muted guest stays sile
     ['-i', join(dir, `synced/${id}.wav`), '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)![1]);
   expect(loudest('gus')).toBeLessThan(-80);
   expect(loudest('holly-host')).toBeGreaterThan(-40);
+  expect(loudest('holly-host.screen')).toBeGreaterThan(-10);
   await gus.context().close();
 });
 
