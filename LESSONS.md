@@ -2,6 +2,10 @@
 
 Faults that surprised us, newest first. Read the ones that touch what you are changing.
 
+## The updater asks for an administrator when it cannot write (1.0.0)
+
+The part of Electron that puts an update in place checks whether it may write to the app and to the folder around it. If not, it asks for an administrator's password and leaves the new app owned by the system. Two things cause that. Someone who is not an administrator cannot write to `/Applications`, so the guide sends them to the Applications folder in their home. And macOS stops one program changing another program's app, so a copy started from a script counts as the script. To try an update by hand, open the app with `open`, never by its path. Every earlier test ran as an administrator, so none showed it.
+
 ## A guide written from documentation is a guess (0.1.0)
 
 The tunnel steps said to copy a token, select Continue and paste the token later. The real page keeps Continue grey until the connection is up, hides the middle of the token and opens on instructions for Windows. The first person to try it was stuck at once. The app now connects as soon as the command is pasted. When a guide describes someone else's screen, have a person walk through it.

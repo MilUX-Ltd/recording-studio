@@ -7,7 +7,7 @@ You need a Mac with Apple silicon (M1 or later), macOS 13.3 or later, and Google
 ## Install
 
 1. Go to the [latest version](https://github.com/MilUX-Ltd/recording-studio/releases/latest). Under **Assets**, download the file that ends in `.dmg`. You do not need the others.
-2. Open it and drag Recording Studio to Applications. If your Mac asks for an administrator's password that you do not have, use the Applications folder inside your home folder instead. Make one there if you need to. Updates then need no password either.
+2. Open it and drag Recording Studio to Applications. **If your Mac asks for an administrator's password,** as many work Macs do, use the Applications folder inside your home folder instead. Make one there if you need to. Otherwise every update will ask for that password too.
 3. Open Recording Studio. The first time, your Mac says that it came from the internet. Select **Open**.
 
 If your Mac says that it cannot check the app, or that the app is damaged, delete it and download it again from the link above. Every version there is signed by MilUX Ltd and checked by Apple.
@@ -79,6 +79,8 @@ Select **Set up** beside AI tools, then **Let AI tools connect**, to run the stu
 The app keeps itself up to date. When it opens, and every few hours after that, it looks for a new version and downloads it. It does this only while the studio is off.
 
 A new version goes in when you quit the app. To have it sooner, stop the studio and select **Restart to update**. Your recordings, account and settings stay as they are. **Check for updates**, at the bottom of the app, looks straight away.
+
+If an update asks for an administrator's password, quit the app and move it to the Applications folder inside your home folder. It can then update without one. Your recordings, account and settings are kept elsewhere, so they are not affected.
 
 If the app says that it could not update itself, select **Get the new version**. Quit the app, open the download, drag Recording Studio to Applications and choose **Replace**. This happens if the app is not in an Applications folder, or if your copy was not signed. An unsigned copy has to be replaced by hand once. After that, updates arrive by themselves.
 
